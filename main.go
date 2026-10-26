@@ -11,6 +11,7 @@ import (
 	"github.com/meistro57/kae/internal/agent"
 	"github.com/meistro57/kae/internal/anomaly"
 	"github.com/meistro57/kae/internal/config"
+	"github.com/meistro57/kae/internal/dashboard"
 	"github.com/meistro57/kae/internal/metagraph"
 	"github.com/meistro57/kae/internal/report"
 	"github.com/meistro57/kae/internal/store"
@@ -54,6 +55,10 @@ func main() {
 		"Log debug output to debug.log")
 	headless := flag.Bool("headless", false,
 		"Run without TUI (for scripts/MCP servers)")
+	dashboardMode := flag.Bool("dashboard", false,
+		"Run headless and serve a live web dashboard")
+	dashboardAddr := flag.String("dashboard-addr", "127.0.0.1:8890",
+		"Address for the live dashboard HTTP server")
 	autoRestart := flag.Bool("auto-restart", false,
 		"Save report and restart automatically when the graph stagnates")
 
@@ -207,7 +212,12 @@ func main() {
 
 		eng := agent.NewEngine(cfg)
 
-		if *headless {
+		if *dashboardMode {
+			if err := runDashboard(eng, cfg, *dashboardAddr); err != nil {
+				fmt.Fprintln(os.Stderr, "dashboard error:", err)
+				os.Exit(1)
+			}
+		} else if *headless {
 			runHeadless(eng, cfg)
 		} else {
 			app := ui.NewApp(eng)
@@ -378,4 +388,35 @@ func saveGraph(eng *agent.Engine, path string) {
 		return
 	}
 	fmt.Println("graph snapshot saved:", path)
+}
+
+// runDashboard runs the engine headless while streaming its events to a live
+// web dashboard over Server-Sent Events. The dashboard stays up for the whole
+// run; when the engine settles it closes the stream and returns so the caller
+// can save the report and merge the meta-graph.
+func runDashboard(eng *agent.Engine, cfg *config.Config, addr string) error {
+	broker := dashboard.NewBroker()
+	go func() { _ = dashboard.Serve(addr, broker) }()
+
+	eng.Start()
+
+	for ev := range eng.Events() {
+		broker.Publish(ev)
+		if ev.Err != nil {
+			broker.Close()
+			return ev.Err
+		}
+		if ev.Phase == agent.PhaseStable {
+			broker.Close()
+			// Keep the server up briefly so a late-refreshing viewer still gets the
+			// index page, then allow main loop to continue.
+			time.Sleep(2 * time.Second)
+			return nil
+		}
+		if cfg.MaxCycles > 0 && ev.GraphSnap.Cycles >= cfg.MaxCycles {
+			broker.Close()
+			return nil
+		}
+	}
+	return nil
 }
