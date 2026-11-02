@@ -56,12 +56,69 @@ type Property struct {
 
 // ── Qdrant client ─────────────────────────────────────────────────────────────
 
-var qdrantURL = func() string {
+// defaultQdrantURL is the primary Qdrant instance, from QDRANT_URL (or
+// localhost:6333 if unset) — this is kae-qdrant in Mark's setup.
+var defaultQdrantURL = func() string {
 	if u := os.Getenv("QDRANT_URL"); u != "" {
 		return u
 	}
 	return "http://localhost:6333"
 }()
+
+// qdrantURL is the active instance URL for the tool call currently being
+// processed. Every qdrantGet/Post/Put/Patch/Delete call in this package
+// reads it directly. It's resolved once per call in dispatchTool via an
+// optional "instance" argument, then left set until the next call. This is
+// safe only because the MCP stdio loop in main() handles one request at a
+// time with no concurrency — do not parallelize tool calls without
+// threading the URL through explicitly instead.
+var qdrantURL = defaultQdrantURL
+
+// qdrantInstances maps a short lowercase name to a Qdrant base URL.
+// "default" and "kae" always point at defaultQdrantURL. Additional
+// instances are registered via QDRANT_URL_<NAME> environment variables —
+// e.g. QDRANT_URL_CHATBRIDGE=http://localhost:16333 registers "chatbridge",
+// letting any tool target Chat Bridge's Qdrant by passing
+// instance: "chatbridge" without needing a second MCP server.
+var qdrantInstances = func() map[string]string {
+	instances := map[string]string{
+		"default": defaultQdrantURL,
+		"kae":     defaultQdrantURL,
+	}
+	const prefix = "QDRANT_URL_"
+	for _, env := range os.Environ() {
+		if !strings.HasPrefix(env, prefix) {
+			continue
+		}
+		parts := strings.SplitN(env, "=", 2)
+		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" {
+			continue
+		}
+		name := strings.ToLower(strings.TrimPrefix(parts[0], prefix))
+		instances[name] = parts[1]
+	}
+	return instances
+}()
+
+// resolveQdrantInstance looks up a named instance, defaulting to
+// defaultQdrantURL when instance is empty. An unknown name fails loud
+// (with the list of registered instances) rather than silently querying
+// the wrong Qdrant server.
+func resolveQdrantInstance(instance string) (string, error) {
+	instance = strings.ToLower(strings.TrimSpace(instance))
+	if instance == "" {
+		return defaultQdrantURL, nil
+	}
+	if url, ok := qdrantInstances[instance]; ok {
+		return url, nil
+	}
+	names := make([]string, 0, len(qdrantInstances))
+	for name := range qdrantInstances {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return "", fmt.Errorf("unknown qdrant instance %q — known instances: %s", instance, strings.Join(names, ", "))
+}
 
 func qdrantGet(path string) (map[string]any, error) {
 	resp, err := http.Get(qdrantURL + path)
@@ -694,8 +751,10 @@ func toolDomainAnalysis() (string, error) {
 var tools = []ToolDef{
 	{
 		Name:        "qdrant_collections",
-		Description: "List all Qdrant collections with vector counts. Use this first to understand what data is available.",
-		InputSchema: InputSchema{Type: "object", Properties: map[string]Property{}},
+		Description: "List all Qdrant collections with vector counts. Use this first to understand what data is available. Pass instance to target a non-default Qdrant server (e.g. 'chatbridge').",
+		InputSchema: InputSchema{Type: "object", Properties: map[string]Property{
+			"instance": {Type: "string", Description: "Named Qdrant instance to query (default: the primary kae-qdrant instance). Registered via QDRANT_URL_<NAME> env vars, e.g. 'chatbridge'."},
+		}},
 	},
 	{
 		Name:        "qdrant_list_runs",
@@ -773,6 +832,7 @@ var tools = []ToolDef{
 			Type: "object",
 			Properties: map[string]Property{
 				"collection_name": {Type: "string", Description: "Name of the collection to inspect"},
+				"instance":        {Type: "string", Description: "Named Qdrant instance to query (default: kae-qdrant). e.g. 'chatbridge'."},
 			},
 			Required: []string{"collection_name"},
 		},
@@ -802,6 +862,21 @@ var tools = []ToolDef{
 			Required: []string{"collection_name"},
 		},
 	},
+	{
+		Name:        "qdrant_update_quantization",
+		Description: "Enable, reconfigure, or disable vector quantization on an existing collection (TurboQuant, scalar, binary, or product). For named-vector collections (e.g. claims_vec/summary_vec), pass vector_name to target one vector — omit it for flat single-vector collections. TurboQuant (method=turbo) is the recommended default as of Qdrant 1.18: 8x compression at bits4 (default) with recall comparable to scalar quantization, or more aggressive at bits2/bits1_5/bits1.",
+		InputSchema: InputSchema{
+			Type: "object",
+			Properties: map[string]Property{
+				"collection_name": {Type: "string", Description: "Collection to update"},
+				"vector_name":     {Type: "string", Description: "Named vector to target (e.g. 'claims_vec'). Omit for flat/unnamed-vector collections."},
+				"method":          {Type: "string", Description: "turbo (recommended default), scalar, binary, product, or disabled"},
+				"bits":            {Type: "string", Description: "TurboQuant bit depth only: bits4 (default, best accuracy), bits2, bits1_5, or bits1 (most aggressive compression). Ignored for other methods."},
+				"always_ram":      {Type: "boolean", Description: "Keep quantized vectors always cached in RAM for faster search (default: true recommended)"},
+			},
+			Required: []string{"collection_name", "method"},
+		},
+	},
 
 	// ── Point operations ────────────────────────────────────────────────────
 	{
@@ -816,6 +891,7 @@ var tools = []ToolDef{
 				"with_payload":    {Type: "boolean", Description: "Include payload fields (default: true)"},
 				"with_vector":     {Type: "boolean", Description: "Include raw vectors — use sparingly (default: false)"},
 				"filter":          {Type: "object", Description: `Qdrant filter DSL e.g. {"must":[{"key":"run_id","match":{"value":"run_123"}}]}`},
+				"instance":        {Type: "string", Description: "Named Qdrant instance to query (default: kae-qdrant). e.g. 'chatbridge'."},
 			},
 			Required: []string{"collection_name"},
 		},
@@ -857,6 +933,7 @@ var tools = []ToolDef{
 				"collection_name": {Type: "string", Description: "Collection to count"},
 				"filter":          {Type: "object", Description: "Qdrant filter DSL (optional, omit to count all points)"},
 				"exact":           {Type: "boolean", Description: "Exact count vs approximate (default: true; set false for very large collections)"},
+				"instance":        {Type: "string", Description: "Named Qdrant instance to query (default: kae-qdrant). e.g. 'chatbridge'."},
 			},
 			Required: []string{"collection_name"},
 		},
@@ -876,6 +953,7 @@ var tools = []ToolDef{
 				"filter":          {Type: "object", Description: "Qdrant filter DSL (optional)"},
 				"with_payload":    {Type: "boolean", Description: "Include payloads (default: true)"},
 				"with_vector":     {Type: "boolean", Description: "Include vectors (default: false)"},
+				"instance":        {Type: "string", Description: "Named Qdrant instance to query (default: kae-qdrant). e.g. 'chatbridge'."},
 			},
 			Required: []string{"collection_name", "query_vector"},
 		},
@@ -1014,6 +1092,18 @@ func handleRequest(req JSONRPCRequest) JSONRPCResponse {
 }
 
 func dispatchTool(name string, args map[string]any) (string, error) {
+	// Resolve which Qdrant instance this call targets. Every tool below reads
+	// the package-level qdrantURL, so this one resolution covers all of them
+	// — pass instance: "chatbridge" (or whatever QDRANT_URL_<NAME> registers)
+	// in any tool call's arguments to redirect it. Omitted or "default"/"kae"
+	// keeps the existing kae-qdrant behavior unchanged.
+	instanceArg, _ := args["instance"].(string)
+	resolvedURL, err := resolveQdrantInstance(instanceArg)
+	if err != nil {
+		return "", err
+	}
+	qdrantURL = resolvedURL
+
 	switch name {
 	case "qdrant_collections":
 		return toolCollections()
@@ -1090,6 +1180,17 @@ func dispatchTool(name string, args map[string]any) (string, error) {
 	case "qdrant_delete_collection":
 		name, _ := args["collection_name"].(string)
 		return toolDeleteCollection(name)
+
+	case "qdrant_update_quantization":
+		collection, _ := args["collection_name"].(string)
+		vectorName, _ := args["vector_name"].(string)
+		method, _ := args["method"].(string)
+		bits, _ := args["bits"].(string)
+		alwaysRAM := true
+		if v, ok := args["always_ram"].(bool); ok {
+			alwaysRAM = v
+		}
+		return toolUpdateCollectionQuantization(collection, vectorName, method, bits, alwaysRAM)
 
 	// ── Point operations ────────────────────────────────────────────────────
 

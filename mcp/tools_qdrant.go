@@ -51,6 +51,26 @@ func qdrantDeleteReq(path string) (map[string]any, error) {
 	return result, nil
 }
 
+func qdrantPatch(path string, body any) (map[string]any, error) {
+	b, _ := json.Marshal(body)
+	req, err := http.NewRequest(http.MethodPatch, qdrantURL+path, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	rb, _ := io.ReadAll(resp.Body)
+	var result map[string]any
+	if err := json.Unmarshal(rb, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // ── Argument parsing helpers ──────────────────────────────────────────────────
 
 // parsePointID converts a string to uint64 if numeric, else returns the string as-is.
@@ -135,18 +155,28 @@ func toolCollectionInfo(name string) (string, error) {
 		sb.WriteString(fmt.Sprintf("- **Status:** %s\n", st))
 	}
 
-	// Vector config (unnamed vectors layout)
+	// Vector config — handles both the flat (unnamed) layout and the named
+	// multi-vector layout (e.g. {"claims_vec": {...}, "summary_vec": {...}}).
+	// Qdrant distinguishes these by whether "vectors" itself has a "size" key
+	// (flat) or its values are themselves objects with their own "size" key
+	// (named).
 	if config, ok := result["config"].(map[string]any); ok {
 		if params, ok := config["params"].(map[string]any); ok {
 			if vectors, ok := params["vectors"].(map[string]any); ok {
-				if size, ok := vectors["size"].(float64); ok {
-					sb.WriteString(fmt.Sprintf("- **Vector size:** %d\n", int(size)))
-				}
-				if dist, ok := vectors["distance"].(string); ok {
-					sb.WriteString(fmt.Sprintf("- **Distance:** %s\n", dist))
-				}
-				if onDisk, ok := vectors["on_disk"].(bool); ok {
-					sb.WriteString(fmt.Sprintf("- **On disk:** %v\n", onDisk))
+				if _, isFlat := vectors["size"]; isFlat {
+					writeVectorConfig(&sb, "", vectors)
+				} else {
+					names := make([]string, 0, len(vectors))
+					for vname := range vectors {
+						names = append(names, vname)
+					}
+					sort.Strings(names)
+					sb.WriteString(fmt.Sprintf("- **Named vectors:** %s\n", strings.Join(names, ", ")))
+					for _, vname := range names {
+						if vcfg, ok := vectors[vname].(map[string]any); ok {
+							writeVectorConfig(&sb, vname, vcfg)
+						}
+					}
 				}
 			}
 			if onDiskPayload, ok := params["on_disk_payload"].(bool); ok {
@@ -161,6 +191,103 @@ func toolCollectionInfo(name string) (string, error) {
 	}
 
 	return sb.String(), nil
+}
+
+// writeVectorConfig prints one vector's size/distance/on_disk/quantization
+// status. label is empty for a flat (unnamed) vector, or the vector's name
+// for a named-vector collection.
+func writeVectorConfig(sb *strings.Builder, label string, vcfg map[string]any) {
+	prefix := "- **Vector"
+	if label != "" {
+		prefix = fmt.Sprintf("  - **`%s`", label)
+	}
+	if size, ok := vcfg["size"].(float64); ok {
+		sb.WriteString(fmt.Sprintf("%s size:** %d\n", prefix, int(size)))
+	}
+	if dist, ok := vcfg["distance"].(string); ok {
+		sb.WriteString(fmt.Sprintf("%s distance:** %s\n", prefix, dist))
+	}
+	if onDisk, ok := vcfg["on_disk"].(bool); ok {
+		sb.WriteString(fmt.Sprintf("%s on disk:** %v\n", prefix, onDisk))
+	}
+	if qc, ok := vcfg["quantization_config"].(map[string]any); ok && len(qc) > 0 {
+		for method, mcfg := range qc {
+			b, _ := json.Marshal(mcfg)
+			sb.WriteString(fmt.Sprintf("%s quantization:** %s %s\n", prefix, method, string(b)))
+		}
+	} else {
+		sb.WriteString(fmt.Sprintf("%s quantization:** none\n", prefix))
+	}
+}
+
+// toolUpdateCollectionQuantization enables, reconfigures, or disables
+// quantization on an existing collection via PATCH /collections/{name}.
+// For named-vector collections, pass vectorName to target one vector;
+// leave it empty for flat (single unnamed vector) collections.
+//
+// method: "turbo" | "scalar" | "binary" | "product" | "disabled"
+// bits (turbo only): "bits4" (default) | "bits2" | "bits1_5" | "bits1"
+func toolUpdateCollectionQuantization(collection, vectorName, method, bits string, alwaysRAM bool) (string, error) {
+	if collection == "" {
+		return "", fmt.Errorf("collection_name is required")
+	}
+	if method == "" {
+		return "", fmt.Errorf("method is required — turbo, scalar, binary, product, or disabled")
+	}
+
+	var quantConfig any
+	switch method {
+	case "disabled":
+		quantConfig = "Disabled"
+	case "turbo":
+		turbo := map[string]any{"always_ram": alwaysRAM}
+		if bits != "" {
+			turbo["bits"] = bits
+		}
+		quantConfig = map[string]any{"turbo": turbo}
+	case "scalar":
+		quantConfig = map[string]any{"scalar": map[string]any{"type": "int8", "always_ram": alwaysRAM}}
+	case "binary":
+		quantConfig = map[string]any{"binary": map[string]any{"always_ram": alwaysRAM}}
+	case "product":
+		quantConfig = map[string]any{"product": map[string]any{"compression": "x16", "always_ram": alwaysRAM}}
+	default:
+		return "", fmt.Errorf("unsupported method %q — use turbo, scalar, binary, product, or disabled", method)
+	}
+
+	var body map[string]any
+	if vectorName != "" {
+		// Named-vector collection: quantization nests under the specific vector.
+		body = map[string]any{
+			"vectors": map[string]any{
+				vectorName: map[string]any{"quantization_config": quantConfig},
+			},
+		}
+	} else {
+		body = map[string]any{"quantization_config": quantConfig}
+	}
+
+	data, err := qdrantPatch("/collections/"+collection, body)
+	if err != nil {
+		return "", fmt.Errorf("qdrant unreachable: %w", err)
+	}
+	if msg := qdrantError(data); msg != "" {
+		return "", fmt.Errorf("update quantization failed: %s", msg)
+	}
+
+	target := collection
+	if vectorName != "" {
+		target = fmt.Sprintf("%s.%s", collection, vectorName)
+	}
+	return fmt.Sprintf("## Quantization Updated\n\n**%s** → method: %s%s, always_ram: %v\n",
+		target, method, boolLabel(bits != "", " bits: "+bits), alwaysRAM), nil
+}
+
+func boolLabel(cond bool, s string) string {
+	if cond {
+		return s
+	}
+	return ""
 }
 
 func toolCreateCollection(name, distance string, vectorSize int, onDisk bool) (string, error) {
