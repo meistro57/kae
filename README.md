@@ -233,6 +233,67 @@ go build -o kae .
 
 ---
 
+## Live Dashboard (kae-dash)
+
+The TUI is the default view. For a browser view that survives closing the
+terminal, or to watch a run from another machine, opt into the live telemetry
+snapshot and start `kae-dash`.
+
+```bash
+# Terminal 1 — engine writes a snapshot at least once per second
+go run . --seed "observer effect" --live-state .kae-dash/live.json
+
+# Terminal 2 — read-only dashboard
+go run ./cmd/kae-dash --live-state .kae-dash/live.json
+# -> http://127.0.0.1:8099
+```
+
+`--live-state` (or `KAE_LIVE_STATE`) is opt-in and adds no work when unset.
+The snapshot includes phase, focus, cycle, node/edge/anomaly/source counts,
+top nodes, the streamed thinking and output tails, and the live report.
+
+The dashboard also reads Qdrant and finished `report_*.md` files, so it can
+reconstruct a run after it exits.
+
+Security:
+
+- Defaults to `127.0.0.1:8099`. Loopback access needs no token.
+- Binding beyond loopback (`--addr 0.0.0.0:8099`) requires a token; the
+  dashboard refuses to start without one.
+- Set the token with `--token` or `KAE_DASH_TOKEN`. Append `?token=...` to the
+  URL once; the dashboard stores it in an HttpOnly cookie.
+
+```bash
+KAE_DASH_TOKEN=... go run ./cmd/kae-dash --addr 0.0.0.0:8099
+```
+
+Dashboard failures never touch the engine: it is a separate process and the
+telemetry write is best-effort.
+
+## Discourse Streaming
+
+Every cycle can be posted to a Discourse forum thread as it is written. The
+first cycle creates the topic; later cycles are replies in the same thread, so
+the thread grows with the run.
+
+```bash
+export DISCOURSE_URL="https://forum.example.com"
+export DISCOURSE_API_KEY="..."
+export DISCOURSE_API_USERNAME="system"      # optional, default system
+export DISCOURSE_CATEGORY="12"              # optional, for a new topic
+
+go run . --seed "observer effect"
+```
+
+Flags: `--discourse-url`, `--discourse-api-key`, `--discourse-username`,
+`--discourse-category`, and `--discourse-topic <id>` to append to an existing
+thread instead of creating one.
+
+Streaming is asynchronous and best-effort; a forum that is slow or unreachable
+cannot stall or fail the run. The report is still saved locally.
+
+---
+
 ## KAE Lens
 
 KAE Lens is an autonomous post-processing layer that fires when KAE deposits new knowledge into Qdrant. It reasons over the full topology of the ingested graph and surfaces connections, contradictions, clusters, and anomalies that KAE never explicitly made. For anomalies and contradictions, it runs a second focused LLM pass to produce a **data-grounded correction** from the actual source evidence.

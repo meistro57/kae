@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/meistro57/kae/internal/config"
+	"github.com/meistro57/kae/internal/discourse"
 	"github.com/meistro57/kae/internal/embeddings"
 	"github.com/meistro57/kae/internal/ensemble"
 	"github.com/meistro57/kae/internal/graph"
@@ -15,6 +16,7 @@ import (
 	"github.com/meistro57/kae/internal/runcontrol"
 	"github.com/meistro57/kae/internal/scoring"
 	"github.com/meistro57/kae/internal/store"
+	"github.com/meistro57/kae/internal/telemetry"
 )
 
 type Phase string
@@ -70,6 +72,9 @@ type Engine struct {
 	events        chan Event
 	runID         string
 	citationQueue chan []ingestion.SourceChunk // async citation-crawl results
+	liveCh        chan Event
+	livePath      string
+	discourse     *discourse.Streamer
 
 	mu                  sync.Mutex
 	cycle               int
@@ -126,6 +131,23 @@ func NewEngine(cfg *config.Config) *Engine {
 		cfg.MaxBranches,
 	)
 
+	var liveCh chan Event
+	livePath := strings.TrimSpace(cfg.LiveStatePath)
+	if livePath != "" {
+		liveCh = make(chan Event, 512)
+	}
+
+	var disc *discourse.Streamer
+	if cfg.DiscourseEnabled() {
+		disc = discourse.NewStreamer(discourse.Config{
+			BaseURL:  cfg.DiscourseURL,
+			APIKey:   cfg.DiscourseAPIKey,
+			Username: cfg.DiscourseUsername,
+			Category: cfg.DiscourseCategory,
+			TopicID:  cfg.DiscourseTopicID,
+		})
+	}
+
 	return &Engine{
 		cfg:           cfg,
 		graph:         graph.New(),
@@ -138,6 +160,9 @@ func NewEngine(cfg *config.Config) *Engine {
 		events:        make(chan Event, 256),
 		runID:         runID,
 		citationQueue: make(chan []ingestion.SourceChunk, 32),
+		liveCh:        liveCh,
+		livePath:      livePath,
+		discourse:     disc,
 	}
 }
 
@@ -163,10 +188,16 @@ func (e *Engine) Start() {
 	}
 	e.running = true
 	e.mu.Unlock()
+	if e.liveCh != nil {
+		go e.telemetryLoop()
+	}
 	go e.run()
 }
 
 func (e *Engine) run() {
+	if e.discourse != nil {
+		defer e.discourse.Close()
+	}
 	if path := strings.TrimSpace(e.cfg.ResumeGraphPath); path != "" {
 		if err := e.graph.LoadFromFile(path); err != nil {
 			e.emit(Event{Err: fmt.Errorf("resume graph: %w", err)})
@@ -747,12 +778,28 @@ func (e *Engine) reportPhase() {
 		}
 		sb.WriteString(fmt.Sprintf("- %s (weight: %.1f)%s%s\n", n.Label, n.Weight, score, flag))
 	}
+	body := sb.String()
+
 	e.syncNodesToQdrant()
 	e.mu.Lock()
-	e.report.WriteString(sb.String())
+	e.report.WriteString(body)
 	e.mu.Unlock()
 
-	e.emit(Event{Phase: PhaseReport, ReportLine: sb.String()})
+	if e.discourse != nil {
+		e.discourse.PostCycle(e.discourseTitle(), body)
+	}
+
+	e.emit(Event{Phase: PhaseReport, ReportLine: body})
+}
+
+// discourseTitle is the forum thread title used when the first cycle creates
+// the topic.
+func (e *Engine) discourseTitle() string {
+	focus := strings.TrimSpace(e.Focus())
+	if focus == "" {
+		focus = "autonomous run"
+	}
+	return fmt.Sprintf("KAE Run - %s", focus)
 }
 
 // crawlCitations runs in the background when a high-anomaly concept is detected.
@@ -778,8 +825,8 @@ func (e *Engine) crawlCitations(topic string) {
 		// Convert the paper itself to chunks
 		for _, text := range ingestion.SemanticPaperToChunks(l.Paper) {
 			chunks = append(chunks, ingestion.SourceChunk{
-				Text:   text,
-				Source: l.Paper.URL,
+				Text:     text,
+				Source:   l.Paper.URL,
 				RunTopic: topic,
 			})
 		}
@@ -795,8 +842,8 @@ func (e *Engine) crawlCitations(topic string) {
 		for _, p := range related {
 			for _, text := range ingestion.SemanticPaperToChunks(p) {
 				chunks = append(chunks, ingestion.SourceChunk{
-					Text:   text,
-					Source: p.URL,
+					Text:     text,
+					Source:   p.URL,
 					RunTopic: topic,
 				})
 			}
@@ -846,6 +893,12 @@ func (e *Engine) emit(ev Event) {
 	select {
 	case e.events <- ev:
 	default:
+	}
+	if e.liveCh != nil {
+		select {
+		case e.liveCh <- ev:
+		default:
+		}
 	}
 }
 
@@ -1009,4 +1062,77 @@ func cleanThink(s string) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(clean, "\n"))
+}
+
+// telemetryLoop mirrors the engine's event stream into a compact JSON file so
+// out-of-process dashboards can show phase, streamed thinking, and the live
+// report without attaching to the TUI.
+func (e *Engine) telemetryLoop() {
+	var phase, focus string
+	var thinking, output strings.Builder
+	stable := false
+
+	write := func() {
+		snap := e.snapshot()
+		state := telemetry.State{
+			RunID:      e.runID,
+			Phase:      phase,
+			Focus:      focus,
+			Cycle:      snap.Cycles,
+			Nodes:      snap.Nodes,
+			Edges:      snap.Edges,
+			Anomalies:  snap.Anomalies,
+			Sources:    snap.Sources,
+			TopNodes:   snap.TopNodes,
+			TopWeights: snap.TopWeights,
+			MaxCycles:  e.cfg.MaxCycles,
+			Stable:     stable,
+			Thinking:   thinking.String(),
+			Output:     output.String(),
+			Report:     e.Report(),
+		}
+		_ = telemetry.Write(e.livePath, state)
+	}
+
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case ev := <-e.liveCh:
+			if ev.Phase != "" {
+				phase = string(ev.Phase)
+				if ev.Phase == PhaseStable {
+					stable = true
+				}
+			}
+			if ev.Focus != "" {
+				focus = ev.Focus
+			}
+			if ev.ThinkChunk != "" {
+				appendCapped(&thinking, ev.ThinkChunk, 16000)
+			}
+			if ev.OutputChunk != "" {
+				appendCapped(&output, ev.OutputChunk, 8000)
+			}
+			if ev.Phase == PhaseStable {
+				write()
+				return
+			}
+		case <-ticker.C:
+			write()
+		}
+	}
+}
+
+func appendCapped(b *strings.Builder, text string, max int) {
+	if b.Len()+len(text) <= max {
+		b.WriteString(text)
+		return
+	}
+	combined := b.String() + text
+	if len(combined) > max {
+		combined = combined[len(combined)-max:]
+	}
+	b.Reset()
+	b.WriteString(combined)
 }

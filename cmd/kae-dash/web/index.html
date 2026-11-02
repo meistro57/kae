@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a0e">
+<title>KAE // Live</title>
+<style>
+  :root {
+    --bg: #070a0e;
+    --bg-2: #0a0f14;
+    --panel: rgba(13, 19, 26, 0.82);
+    --panel-2: rgba(17, 24, 33, 0.72);
+    --line: #1a2731;
+    --line-2: #233441;
+    --text: #dfe9ef;
+    --muted: #7c8b99;
+    --dim: #4b5a66;
+    --accent: #25e6a5;
+    --accent-2: #3cc9ff;
+    --amber: #f5c451;
+    --red: #ff6174;
+    --violet: #a78bfa;
+    --mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100%; }
+  body {
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(37, 230, 165, 0.10), transparent 60%),
+      radial-gradient(800px 500px at 95% 0%, rgba(60, 201, 255, 0.08), transparent 55%),
+      linear-gradient(180deg, #070a0e 0%, #080d12 55%, #06090d 100%);
+    background-attachment: fixed;
+  }
+  body::before {
+    content: "";
+    position: fixed; inset: 0; pointer-events: none; opacity: .28;
+    background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse at 50% 0%, black, transparent 75%);
+  }
+  a { color: var(--accent-2); text-decoration: none; }
+  button { font: inherit; color: inherit; }
+  .wrap { width: min(1480px, 100%); margin: 0 auto; padding: 18px 22px 44px; }
+  header.top {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 18px;
+    padding: 14px 4px 16px;
+    background: linear-gradient(180deg, rgba(7,10,14,.96) 55%, rgba(7,10,14,.72) 80%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(26,39,49,.72);
+  }
+  .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+  .brand .mark {
+    width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center;
+    color: #04100c; font-weight: 900; font-size: 19px;
+    background: linear-gradient(135deg, var(--accent), #8ef7c9 45%, var(--accent-2));
+    box-shadow: 0 0 24px rgba(37,230,165,.28);
+  }
+  .brand h1 { margin: 0; font: 700 21px/1.05 var(--mono); letter-spacing: .14em; }
+  .brand h1 em { color: var(--accent); font-style: normal; }
+  .brand p { margin: 4px 0 0; color: var(--muted); font: 500 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+  .top-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--line-2); background: rgba(10,15,20,.7);
+    padding: 7px 11px; border-radius: 999px;
+    font: 600 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); white-space: nowrap;
+  }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(124,139,153,.10); }
+  .pill.running { color: var(--accent); border-color: rgba(37,230,165,.32); background: rgba(37,230,165,.07); }
+  .pill.running .dot { background: var(--accent); animation: pulse 1.8s infinite; }
+  .pill.idle { color: var(--amber); border-color: rgba(245,196,81,.25); }
+  .pill.idle .dot { background: var(--amber); }
+  .pill.offline { color: var(--red); border-color: rgba(255,97,116,.30); background: rgba(255,97,116,.07); }
+  .pill.offline .dot { background: var(--red); }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(37,230,165,.45); } 50% { box-shadow: 0 0 0 6px rgba(37,230,165,0); } }
+  .updated { color: var(--dim); font: 500 11px/1 var(--mono); white-space: nowrap; }
+  .btn {
+    border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text);
+    padding: 7px 11px; border-radius: 8px; cursor: pointer;
+    font: 600 11px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase;
+    transition: border-color .15s, color .15s, background .15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.on { color: var(--accent); border-color: rgba(37,230,165,.45); background: rgba(37,230,165,.08); }
+  .btn.paused { color: var(--amber); border-color: rgba(245,196,81,.35); }
+  .card {
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: linear-gradient(180deg, rgba(17,24,33,.86), rgba(10,15,20,.86));
+    box-shadow: 0 18px 50px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.02);
+    overflow: hidden;
+  }
+  .card-h {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 16px; border-bottom: 1px solid var(--line);
+    font: 650 11px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted);
+  }
+  .card-h .hint { font-weight: 500; letter-spacing: .04em; text-transform: none; color: var(--dim); font-size: 11px; }
+  .card-b { padding: 15px 16px 17px; }
+  .hero { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .9fr); gap: 0; }
+  .hero .left { padding: 20px 22px 22px; border-right: 1px solid var(--line); }
+  .hero .right { padding: 20px 22px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+  .kicker { display: flex; align-items: center; gap: 9px; color: var(--accent); font: 650 10px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; }
+  .kicker::before { content: ""; width: 18px; height: 1px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .seed { margin: 12px 0 0; font: 700 clamp(24px, 3vw, 38px)/1.08 var(--mono); letter-spacing: -.02em; word-break: break-word; }
+  .seed .sub { color: var(--muted); }
+  .run-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--muted); font: 500 11px/1.5 var(--mono); }
+  .run-meta b { color: var(--text); font-weight: 600; }
+  .topics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 15px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+    padding: 5px 9px; border: 1px solid var(--line-2); border-radius: 999px;
+    color: #a9b7c2; background: rgba(255,255,255,.018);
+    font: 500 11px/1.25 var(--mono);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chip b { color: var(--accent); font-weight: 600; }
+  .cycle-box { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .cycle-num { font: 700 54px/0.9 var(--mono); letter-spacing: -.05em; color: var(--text); }
+  .cycle-num span { color: var(--dim); font-size: 13px; letter-spacing: .14em; margin-left: 7px; text-transform: uppercase; }
+  .cycle-label { color: var(--muted); font: 600 10px/1 var(--mono); letter-spacing: .17em; text-transform: uppercase; }
+  .bar { height: 6px; border-radius: 99px; background: #122029; overflow: hidden; margin-top: 11px; }
+  .bar > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); box-shadow: 0 0 12px rgba(37,230,165,.35); }
+  .bar.live > i { animation: slide 2.8s ease-in-out infinite; }
+  @keyframes slide { 0%, 100% { transform: translateX(-45%); } 50% { transform: translateX(190%); } }
+  .rates { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-top: 15px; }
+  .rate { border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; background: rgba(7,10,14,.35); }
+  .rate .n { font: 700 19px/1 var(--mono); color: var(--text); }
+  .rate .l { margin-top: 5px; font: 500 9px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  .stats { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 10px; margin-top: 12px; }
+  .stat { padding: 13px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, rgba(17,24,33,.76), rgba(10,15,20,.65)); }
+  .stat .l { font: 600 9px/1 var(--mono); letter-spacing: .15em; text-transform: uppercase; color: var(--dim); white-space: nowrap; }
+  .stat .v { margin-top: 8px; font: 700 23px/1 var(--mono); letter-spacing: -.02em; color: var(--text); white-space: nowrap; }
+  .stat .s { margin-top: 6px; font: 500 10px/1.25 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat.hot .v { color: var(--red); }
+  .stat.good .v { color: var(--accent); }
+  .stat.cool .v { color: var(--accent-2); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.58fr) minmax(320px, .92fr); gap: 12px; margin-top: 12px; align-items: start; }
+  .col { display: grid; gap: 12px; min-width: 0; }
+  .concept { display: grid; grid-template-columns: minmax(130px, 1.35fr) minmax(70px, 1fr) 58px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(26,39,49,.55); }
+  .concept:last-child { border-bottom: 0; }
+  .concept .name { min-width: 0; font: 500 12px/1.35 var(--mono); color: #c8d6df; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .concept.anom .name { color: #ff96a2; }
+  .concept .track { height: 7px; background: #11202a; border-radius: 99px; overflow: hidden; }
+  .concept .track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, rgba(37,230,165,.55), var(--accent)); }
+  .concept.anom .track i { background: linear-gradient(90deg, rgba(255,97,116,.55), var(--red)); }
+  .concept .w { text-align: right; font: 600 11px/1 var(--mono); color: var(--muted); }
+  .concept .dom { grid-column: 1 / -1; margin-top: -4px; font: 500 9px/1.2 var(--mono); color: var(--dim); letter-spacing: .05em; }
+  .empty { color: var(--dim); font: 500 12px/1.5 var(--mono); padding: 8px 0; }
+  .feed { max-height: 420px; overflow: auto; scrollbar-width: thin; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { border: 1px solid transparent; background: transparent; color: var(--dim); padding: 5px 8px; border-radius: 6px; cursor: pointer; font: 600 9px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--accent); border-color: rgba(37,230,165,.28); background: rgba(37,230,165,.07); }
+  .livepane { margin: 0; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: #a9c4d2; font: 500 11px/1.6 var(--mono); scrollbar-width: thin; }
+  .livepane .empty { white-space: normal; }
+  .livepane em { color: var(--dim); font-style: normal; }
+  .ev { display: grid; grid-template-columns: 58px 16px minmax(0,1fr); gap: 9px; padding: 9px 0; border-bottom: 1px solid rgba(26,39,49,.5); }
+  .ev:last-child { border-bottom: 0; }
+  .ev time { color: var(--dim); font: 500 10px/1.5 var(--mono); white-space: nowrap; }
+  .ev .ico { color: var(--muted); font: 700 11px/1.5 var(--mono); text-align: center; }
+  .ev .ttl { font: 500 12px/1.35 var(--mono); color: #c9d6df; word-break: break-word; }
+  .ev .det { margin-top: 3px; color: var(--dim); font: 500 10px/1.35 var(--mono); word-break: break-word; }
+  .ev.anomaly .ico, .ev.anomaly .ttl { color: var(--red); }
+  .ev.node .ico { color: var(--accent); }
+  .ev.chunk .ico { color: var(--accent-2); }
+  .ev.run .ico { color: var(--violet); }
+  .ev.report .ico { color: var(--amber); }
+  .buckets { display: grid; gap: 9px; }
+  .bucket { display: grid; grid-template-columns: minmax(0,1fr) 40px; gap: 9px; align-items: center; }
+  .bucket .bn { min-width: 0; font: 500 11px/1.3 var(--mono); color: #b8c7d1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bucket .bc { text-align: right; font: 600 11px/1 var(--mono); color: var(--muted); }
+  .bucket .bt { grid-column: 1 / -1; height: 4px; border-radius: 99px; background: #11202a; overflow: hidden; margin-top: -4px; }
+  .bucket .bt i { display: block; height: 100%; background: linear-gradient(90deg, rgba(60,201,255,.4), var(--accent-2)); }
+  .kv { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+  .kv .k { padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(7,10,14,.33); min-width: 0; }
+  .kv .k .l { font: 600 9px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  .kv .k .v { margin-top: 6px; font: 600 13px/1.2 var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .remote-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 11px; }
+  .remote-list .chip { font-size: 10px; color: #93a7b4; }
+  canvas.spark { width: 100%; height: 64px; display: block; margin-top: 12px; }
+  .reports { display: grid; gap: 8px; }
+  .report-row {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center;
+    padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: rgba(7,10,14,.3);
+    cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .report-row:hover { border-color: rgba(37,230,165,.35); background: rgba(37,230,165,.045); }
+  .report-row .rn { font: 600 11px/1.3 var(--mono); color: #c4d2db; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-row .rm { margin-top: 3px; color: var(--dim); font: 500 9px/1.2 var(--mono); }
+  .report-row .rr { text-align: right; color: var(--muted); font: 500 9px/1.2 var(--mono); white-space: nowrap; }
+  .coverage { display: grid; gap: 7px; }
+  .cov { display: grid; grid-template-columns: 14px minmax(0,1fr); gap: 8px; align-items: start; padding: 5px 0; }
+  .cov .ci { font: 700 10px/1.5 var(--mono); color: var(--accent); }
+  .cov.no .ci { color: var(--amber); }
+  .cov .cn { font: 600 10px/1.4 var(--mono); color: #b2c1cb; text-transform: uppercase; letter-spacing: .08em; }
+  .cov .cd { color: var(--dim); font: 500 10px/1.4 var(--mono); }
+  .alerts { display: grid; gap: 7px; margin-bottom: 12px; }
+  .alert { display: grid; grid-template-columns: 3px minmax(0,1fr); gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: rgba(7,10,14,.32); }
+  .alert .stripe { border-radius: 99px; background: var(--muted); }
+  .alert.critical .stripe { background: var(--red); }
+  .alert.warning .stripe { background: var(--amber); }
+  .alert.success .stripe { background: var(--accent); }
+  .alert.info .stripe { background: var(--accent-2); }
+  .alert .at { font: 600 11px/1.3 var(--mono); color: var(--text); }
+  .alert .ad { margin-top: 3px; color: var(--dim); font: 500 10px/1.35 var(--mono); }
+  .runs-table { width: 100%; border-collapse: collapse; }
+  .runs-table th { text-align: left; padding: 6px 8px; color: var(--dim); font: 600 9px/1 var(--mono); letter-spacing: .13em; text-transform: uppercase; border-bottom: 1px solid var(--line); }
+  .runs-table td { padding: 9px 8px; border-bottom: 1px solid rgba(26,39,49,.5); font: 500 11px/1.3 var(--mono); color: #b9c7d1; white-space: nowrap; }
+  .runs-table tr:last-child td { border-bottom: 0; }
+  .runs-table tr.active td { color: var(--accent); }
+  .runs-table td.seedcell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .tag { display: inline-block; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--line-2); font: 600 8px/1 var(--mono); letter-spacing: .11em; color: var(--muted); }
+  .tag.live { color: var(--accent); border-color: rgba(37,230,165,.4); background: rgba(37,230,165,.08); }
+  footer { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; color: var(--dim); font: 500 10px/1.5 var(--mono); }
+  .modal { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 22px; background: rgba(2,5,8,.78); backdrop-filter: blur(6px); }
+  .modal.open { display: flex; }
+  .modal-box { width: min(1100px, 100%); max-height: 88vh; display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 14px; background: #0a1016; box-shadow: 0 30px 100px rgba(0,0,0,.6); overflow: hidden; }
+  .modal-h { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .modal-h .mt { font: 600 12px/1.3 var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .modal-b { overflow: auto; padding: 18px 22px 30px; }
+  .report-body { font: 500 12px/1.7 var(--mono); color: #c2cfd8; }
+  .report-body h1, .report-body h2, .report-body h3 { color: var(--accent); font-family: var(--mono); letter-spacing: .02em; }
+  .report-body h2 { font-size: 17px; margin: 22px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .report-body h3 { font-size: 13px; margin: 18px 0 6px; }
+  .report-body p { margin: 8px 0; }
+  .report-body ul { margin: 8px 0 12px; padding-left: 20px; }
+  .report-body li { margin: 4px 0; }
+  .report-body strong { color: var(--text); }
+  .report-body .think { color: #8fb4c7; }
+  @media (max-width: 1180px) {
+    .stats { grid-template-columns: repeat(4, minmax(0,1fr)); }
+    .grid { grid-template-columns: minmax(0,1.35fr) minmax(300px,.9fr); }
+  }
+  @media (max-width: 900px) {
+    .wrap { padding: 12px 13px 34px; }
+    .hero { grid-template-columns: 1fr; }
+    .hero .left { border-right: 0; border-bottom: 1px solid var(--line); }
+    .grid { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .brand h1 { font-size: 17px; }
+    .brand p { display: none; }
+    .top-right { gap: 7px; }
+    .updated { display: none; }
+    .cycle-num { font-size: 42px; }
+    .feed { max-height: 340px; }
+    .runs-table td.seedcell { max-width: 150px; }
+  }
+  @media (max-width: 520px) {
+    .stats { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+    .stat .v { font-size: 19px; }
+    .hero .left, .hero .right { padding: 16px; }
+    .rates { grid-template-columns: 1fr 1fr 1fr; }
+    .rate .n { font-size: 16px; }
+    .top-right .btn { padding: 6px 8px; }
+    .runs-table th:nth-child(2), .runs-table td:nth-child(2),
+    .runs-table th:nth-child(3), .runs-table td:nth-child(3),
+    .runs-table th:nth-child(4), .runs-table td:nth-child(4),
+    .runs-table th:nth-child(5), .runs-table td:nth-child(5),
+    .runs-table th:nth-child(6), .runs-table td:nth-child(6) { display: none; }
+    .runs-table td.seedcell { max-width: none; white-space: normal; }
+    .runs-table td, .runs-table th { padding-left: 5px; padding-right: 5px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="mark">K</div>
+      <div>
+        <h1>KAE<em>//</em>LIVE</h1>
+        <p>Knowledge Archaeology Engine</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="pill" id="statusPill"><span class="dot"></span><span id="statusText">CONNECTING</span></div>
+      <div class="updated" id="updated">waiting for data</div>
+      <button class="btn on" id="liveBtn">LIVE</button>
+      <button class="btn" id="refreshBtn">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card hero">
+      <div class="left">
+        <div class="kicker" id="heroKicker">Active run</div>
+        <h2 class="seed" id="heroSeed">Waiting for KAE<span class="sub">...</span></h2>
+        <div class="run-meta" id="heroMeta"></div>
+        <div class="topics" id="heroTopics"></div>
+        <div class="alerts" id="alerts"></div>
+      </div>
+      <div class="right">
+        <div>
+          <div class="cycle-box">
+            <div>
+              <div class="cycle-label">Current cycle</div>
+              <div class="cycle-num" id="cycleNum">0<span>cycle</span></div>
+            </div>
+            <div style="text-align:right">
+              <div class="cycle-label">Last graph write</div>
+              <div style="margin-top:7px;font:600 13px/1 var(--mono);color:var(--muted)" id="lastChange">--</div>
+            </div>
+          </div>
+          <div class="bar" id="cycleBarWrap"><i id="cycleBar" style="width:0%"></i></div>
+        </div>
+        <div class="rates">
+          <div class="rate"><div class="n" id="rateNodes">0</div><div class="l">nodes / min</div></div>
+          <div class="rate"><div class="n" id="rateChunks">0</div><div class="l">passages / min</div></div>
+          <div class="rate"><div class="n" id="rateSources">0</div><div class="l">sources</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats" id="stats"></section>
+
+    <div class="grid">
+      <div class="col">
+        <section class="card">
+          <div class="card-h"><span>Emergent concepts</span><span class="hint" id="conceptHint">top weight</span></div>
+          <div class="card-b" id="concepts"></div>
+        </section>
+        <section class="card">
+          <div class="card-h">
+            <span>Live stream</span>
+            <div class="tabs">
+              <button class="tab on" data-tab="thinking">Thinking</button>
+              <button class="tab" data-tab="output">Output</button>
+              <button class="tab" data-tab="report">Report</button>
+            </div>
+          </div>
+          <div class="card-b"><pre class="livepane" id="livePane">Telemetry not connected.</pre></div>
+        </section>
+        <section class="card">
+          <div class="card-h"><span>Live activity</span><span class="hint">polled from Qdrant deltas</span></div>
+          <div class="card-b feed" id="feed"></div>
+        </section>
+        <section class="card">
+          <div class="card-h"><span>Recent runs</span><span class="hint">same Qdrant memory</span></div>
+          <div class="card-b" style="overflow:auto">
+            <table class="runs-table"><thead><tr><th>Seed</th><th>Started</th><th>Cycle</th><th>Nodes</th><th>Chunks</th><th>Anomalies</th><th>Status</th></tr></thead><tbody id="runsBody"></tbody></table>
+          </div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="card">
+          <div class="card-h"><span>KAE process</span><span class="hint" id="processHint">/proc telemetry</span></div>
+          <div class="card-b" id="process"></div>
+        </section>
+        <section class="card">
+          <div class="card-h"><span>Semantic domains</span><span class="hint">ingested passages</span></div>
+          <div class="card-b" id="domains"></div>
+        </section>
+        <section class="card">
+          <div class="card-h"><span>Sources</span><span class="hint">distinct hosts</span></div>
+          <div class="card-b" id="sources"></div>
+        </section>
+        <section class="card">
+          <div class="card-h"><span>Reports</span><span class="hint">saved on exit</span></div>
+          <div class="card-b reports" id="reports"></div>
+        </section>
+        <section class="card">
+          <div class="card-h"><span>Data coverage</span><span class="hint">what is live</span></div>
+          <div class="card-b coverage" id="coverage"></div>
+        </section>
+      </div>
+    </div>
+
+    <footer>
+      <span>KAE telemetry · read-only · Qdrant <span id="qdrantFoot">--</span></span>
+      <span id="footRight">dashboard v--</span>
+    </footer>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-h"><div class="mt" id="modalTitle">Report</div><button class="btn" id="modalClose">Close</button></div>
+    <div class="modal-b"><div class="report-body" id="modalBody">Loading...</div></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let state = null;
+  let live = true;
+  let lastMessage = 0;
+  let source = null;
+  let pollTimer = null;
+  let renderQueued = false;
+
+  const iconFor = { node: "+", chunk: "≡", run: "◆", report: "▣", anomaly: "!" };
+  const toneClass = { node: "node", chunk: "chunk", run: "run", report: "report", anomaly: "anomaly" };
+
+  const esc = value => String(value ?? "")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+
+  const num = value => new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(Number(value) || 0);
+  const dec = (value, digits = 1) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "0";
+    return n.toLocaleString(undefined, { maximumFractionDigits: digits });
+  };
+  const bytes = value => {
+    const n = Number(value) || 0;
+    if (n < 1024) return n + " B";
+    const units = ["KB", "MB", "GB", "TB"];
+    let v = n / 1024, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return dec(v, 1) + " " + units[i];
+  };
+  const dur = seconds => {
+    const s = Math.max(0, Math.floor(Number(seconds) || 0));
+    if (s < 60) return s + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m " + (s % 60) + "s";
+    return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m";
+  };
+  const clock = iso => {
+    const d = new Date(iso);
+    if (isNaN(d)) return "--";
+    return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  };
+  const relative = iso => {
+    const d = new Date(iso);
+    if (isNaN(d)) return "--";
+    const s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+    return s < 2 ? "now" : dur(s) + " ago";
+  };
+
+  function setConnection(ok) {
+    const pill = $("statusPill");
+    if (!ok) {
+      pill.className = "pill offline";
+      $("statusText").textContent = "OFFLINE";
+      return;
+    }
+  }
+
+  function status() {
+    const pill = $("statusPill");
+    const text = $("statusText");
+    if (!state) {
+      pill.className = "pill offline";
+      text.textContent = "CONNECTING";
+      return;
+    }
+    const q = state.system?.qdrant;
+    if (q && !q.ok) {
+      pill.className = "pill offline";
+      text.textContent = "QDRANT DOWN";
+      return;
+    }
+    if (state.process) {
+      if (state.run?.active) {
+        pill.className = "pill running";
+        text.textContent = "RUNNING";
+      } else {
+        pill.className = "pill idle";
+        text.textContent = "PROCESS ALIVE";
+      }
+    } else {
+      pill.className = "pill idle";
+      text.textContent = state.run ? "FINISHED" : "IDLE";
+    }
+  }
+
+  function render() {
+    if (!state) return;
+    lastMessage = Date.now();
+    status();
+
+    const now = new Date();
+    $("updated").textContent = "updated " + now.toLocaleTimeString(undefined, { hour12: false });
+
+    const run = state.run;
+    if (run) {
+      $("heroKicker").textContent = run.active ? ("Active run · " + (state.live?.phase ? state.live.phase.toLowerCase() : "live")) : "Most recent run";
+      $("heroSeed").innerHTML = esc(run.seed || "(autonomous)") + '<span class="sub">' + (run.seedSource ? " · " + esc(run.seedSource) : "") + "</span>";
+      $("heroMeta").innerHTML = [
+        "<span><b>" + esc(run.id) + "</b></span>",
+        "<span>started <b>" + clock(run.startedAt) + "</b></span>",
+        "<span>elapsed <b>" + dur(run.elapsedSec) + "</b></span>",
+        "<span><b>" + num(run.nodes) + "</b> nodes</span>",
+        "<span><b>" + num(run.chunks) + "</b> passages</span>",
+        state.live?.phase ? "<span>phase <b>" + esc(state.live.phase) + "</b></span>" : ""
+      ].join("");
+      $("heroTopics").innerHTML = (run.topics || []).map(t =>
+        '<span class="chip">' + esc(t.name) + " <b>" + num(t.count) + "</b></span>"
+      ).join("") || '<span class="chip">waiting for topics</span>';
+
+      $("cycleNum").innerHTML = num(run.cycle) + '<span>cycle</span>';
+      $("lastChange").textContent = run.secondsSinceChange > 2 ? dur(run.secondsSinceChange) + " ago" : "just now";
+      $("cycleBar").style.width = (run.maxCycles > 0 ? Math.min(100, run.cyclesPct || 0) : (run.active ? 68 : 100)) + "%";
+      $("rateNodes").textContent = dec(run.nodeRate || 0, 1);
+      $("rateChunks").textContent = dec(run.chunkRate || 0, 1);
+      $("rateSources").textContent = num(run.sources);
+    } else {
+      $("heroKicker").textContent = "Waiting for a run";
+      $("heroSeed").innerHTML = "No active run<span class=\"sub\"> · start ./kae</span>";
+      $("heroMeta").innerHTML = state.process ? "<span>process alive, no graph writes yet</span>" : "<span>watching Qdrant for new points</span>";
+      $("heroTopics").innerHTML = "";
+      $("cycleNum").innerHTML = '0<span>cycle</span>';
+      $("lastChange").textContent = "--";
+      $("cycleBar").style.width = "0%";
+      $("rateNodes").textContent = "0";
+      $("rateChunks").textContent = "0";
+      $("rateSources").textContent = "0";
+    }
+
+    $("alerts").innerHTML = (state.alerts || []).map(a =>
+      '<div class="alert ' + esc(a.severity) + '"><div class="stripe"></div><div><div class="at">' + esc(a.title) + '</div>' +
+      (a.detail ? '<div class="ad">' + esc(a.detail) + "</div>" : "") + "</div></div>"
+    ).join("");
+
+    renderStats();
+    renderConcepts();
+    renderLive();
+    renderFeed();
+    renderProcess();
+    renderBuckets();
+    renderReports();
+    renderCoverage();
+    renderRuns();
+    drawSparks();
+
+    $("qdrantFoot").textContent = state.system?.qdrant?.ok
+      ? "ok · " + (state.system.qdrant.latencyMs || 0) + "ms · " + num(state.system.qdrant.collections?.kae_nodes || 0) + " nodes / " + num(state.system.qdrant.collections?.kae_chunks || 0) + " chunks"
+      : "unreachable";
+    $("footRight").textContent = "dashboard v" + (state.version || "--") + " · refresh " + dec(state.intervalSec || 2, 0) + "s";
+  }
+
+  function renderStats() {
+    const run = state.run, p = state.process;
+    const items = [
+      { l: "Nodes", v: run ? num(run.nodes) : "--", s: run ? "avg w " + dec(run.avgWeight) : "no run", cls: "good" },
+      { l: "Edges", v: run ? num(run.edges) : "--", s: run && run.edges ? "live graph links" : "not exposed", cls: run && run.edges ? "cool" : "" },
+      { l: "Passages", v: run ? num(run.chunks) : "--", s: run ? num(run.sources) + " sources" : "no run", cls: "cool" },
+      { l: "Anomalies", v: run ? num(run.anomalies) : "--", s: run && run.nodes ? dec((run.anomalies / run.nodes) * 100, 0) + "% of nodes" : "none yet", cls: run && run.anomalies ? "hot" : "" },
+      { l: "Cycle", v: run ? num(run.cycle) : "--", s: run ? dur(run.elapsedSec) + " elapsed" : "waiting", cls: "" },
+      { l: "New nodes", v: run ? dec(run.nodeRate || 0, 1) + "/m" : "--", s: "5 min rate", cls: "good" },
+      { l: "CPU", v: p ? dec(p.cpuPercent, 1) + "%" : "--", s: p ? p.threads + " threads" : "no process", cls: "" },
+      { l: "Memory", v: p ? bytes(p.rssBytes) : "--", s: "host " + dec(state.system?.memUsedPct || 0, 0) + "% used", cls: "" }
+    ];
+    $("stats").innerHTML = items.map(i =>
+      '<div class="stat ' + i.cls + '"><div class="l">' + esc(i.l) + '</div><div class="v">' + i.v + '</div><div class="s">' + esc(i.s) + "</div></div>"
+    ).join("");
+  }
+
+  function renderConcepts() {
+    const nodes = state.run?.topNodes || [];
+    $("conceptHint").textContent = nodes.length ? nodes.length + " shown · weight" : "top weight";
+    if (!nodes.length) {
+      $("concepts").innerHTML = '<div class="empty">Waiting for graph writes. Concepts appear as KAE syncs nodes to Qdrant.</div>';
+      return;
+    }
+    const max = Math.max(...nodes.map(n => Number(n.weight) || 0), 0.1);
+    $("concepts").innerHTML = nodes.map(n => {
+      const w = Math.max(3, Math.min(100, ((Number(n.weight) || 0) / max) * 100));
+      return '<div class="concept ' + (n.anomaly ? "anom" : "") + '">' +
+        '<div class="name" title="' + esc(n.label) + '">' + (n.anomaly ? "▲ " : "") + esc(n.label) + "</div>" +
+        '<div class="track"><i style="width:' + w + '%"></i></div>' +
+        '<div class="w">' + dec(n.weight, 2) + "</div>" +
+        '<div class="dom">' + esc(n.domain || "unclassified") + " · cycle " + num(n.cycle) + "</div>" +
+        "</div>";
+    }).join("");
+  }
+
+  let activeTab = "thinking";
+  let lastLiveKey = "";
+
+  function renderLive() {
+    const pane = $("livePane");
+    const live = state.live;
+    if (!live) {
+      pane.innerHTML = '<span style="color:var(--dim)">Live telemetry is not connected for this process.\n\nRestart KAE with:\n  ./kae --live-state .kae-dash/live.json ...\n\nthen phase, R1 thinking, output and the in-progress report stream here.</span>';
+      lastLiveKey = "";
+      return;
+    }
+    const key = live.updatedAt + "|" + activeTab + "|" + (activeTab === "thinking" ? live.thinking.length : activeTab === "output" ? live.output.length : live.report.length);
+    if (key === lastLiveKey) return;
+    lastLiveKey = key;
+    const text = activeTab === "thinking" ? live.thinking : activeTab === "output" ? live.output : live.report;
+    if (!text) {
+      pane.innerHTML = '<span style="color:var(--dim)">No ' + esc(activeTab) + ' text captured yet.</span>';
+      return;
+    }
+    pane.textContent = text;
+    pane.scrollTop = pane.scrollHeight;
+  }
+
+  function renderFeed() {
+    const events = state.activity || [];
+    if (!events.length) {
+      $("feed").innerHTML = '<div class="empty">No deltas observed yet. New nodes and passages will appear here.</div>';
+      return;
+    }
+    $("feed").innerHTML = events.slice(0, 60).map(e => {
+      const tone = e.tone || e.kind;
+      return '<div class="ev ' + esc(toneClass[tone] || tone) + '">' +
+        "<time>" + clock(e.t) + "</time>" +
+        '<div class="ico">' + esc(iconFor[tone] || "+") + "</div>" +
+        '<div><div class="ttl">' + esc(e.title) + "</div>" +
+        (e.detail ? '<div class="det">' + esc(e.detail) + "</div>" : "") + "</div></div>";
+    }).join("");
+  }
+
+  function renderProcess() {
+    const p = state.process;
+    $("processHint").textContent = p ? (p.runMatched ? "matched to run" : "not matched") : "no process";
+    if (!p) {
+      $("process").innerHTML = '<div class="empty">No KAE process found. Start it with <span style="color:var(--text)">./kae --seed ...</span> to collect live process telemetry.</div>';
+      return;
+    }
+    $("process").innerHTML =
+      '<div class="kv">' +
+        kv("PID", p.pid) + kv("Uptime", dur(p.uptimeSec)) +
+        kv("State", p.state) + kv("Threads", p.threads) +
+        kv("CPU", dec(p.cpuPercent, 1) + "%") + kv("RSS", bytes(p.rssBytes)) +
+        kv("IO read", bytes(p.ioRead) + "/s") + kv("IO write", bytes(p.ioWrite) + "/s") +
+        kv("Connections", p.established + " / " + p.connections) + kv("TTY", p.tty || "--") +
+      "</div>" +
+      '<canvas class="spark" id="cpuSpark" height="64"></canvas>' +
+      '<div class="remote-list">' + (p.remotes || []).slice(0, 8).map(r => '<span class="chip">' + esc(r) + "</span>").join("") + "</div>" +
+      '<div class="det" style="margin-top:9px;color:var(--dim);font:500 10px/1.4 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(p.cmdLine) + '">' + esc(p.cmdLine) + "</div>";
+  }
+
+  function kv(k, v) {
+    return '<div class="k"><div class="l">' + esc(k) + '</div><div class="v" title="' + esc(v) + '">' + esc(v) + "</div></div>";
+  }
+
+  function renderBuckets() {
+    const domains = state.run?.domains || [];
+    const sources = state.run?.sourceList || [];
+    $("domains").innerHTML = bucketsHTML(domains, "No semantic domains classified yet.");
+    $("sources").innerHTML = bucketsHTML(sources, "No sources ingested yet.");
+  }
+
+  function bucketsHTML(items, empty) {
+    if (!items.length) return '<div class="empty">' + esc(empty) + "</div>";
+    const max = Math.max(...items.map(i => Number(i.count) || 0), 1);
+    return '<div class="buckets">' + items.map(i => {
+      const w = Math.max(3, Math.min(100, ((Number(i.count) || 0) / max) * 100));
+      return '<div class="bucket"><div class="bn" title="' + esc(i.name) + '">' + esc(i.name) + '</div><div class="bc">' + num(i.count) + '</div><div class="bt"><i style="width:' + w + '%"></i></div></div>';
+    }).join("") + "</div>";
+  }
+
+  function renderReports() {
+    const reports = state.reports || [];
+    if (!reports.length) {
+      $("reports").innerHTML = '<div class="empty">No reports on disk yet. A live run writes its report when it exits.</div>';
+      return;
+    }
+    $("reports").innerHTML = reports.slice(0, 8).map(r =>
+      '<div class="report-row" data-file="' + esc(r.file) + '"><div><div class="rn">' + esc(r.seed) + '</div>' +
+      '<div class="rm">' + num(r.cycles) + " cycles · " + num(r.nodes) + " nodes · " + num(r.edges) + " edges</div></div>" +
+      '<div class="rr">' + relative(r.modified) + "<br>" + bytes(r.size) + "</div></div>"
+    ).join("");
+    document.querySelectorAll(".report-row").forEach(row => {
+      row.addEventListener("click", () => openReport(row.dataset.file));
+    });
+  }
+
+  function renderCoverage() {
+    const cov = state.coverage || {};
+    const keys = ["nodes", "passages", "anomalies", "process", "reports", "phase", "thinking", "edges", "liveReport"];
+    $("coverage").innerHTML = keys.map(k => {
+      const c = cov[k];
+      if (!c) return "";
+      return '<div class="cov ' + (c.available ? "" : "no") + '"><div class="ci">' + (c.available ? "●" : "○") + '</div><div><div class="cn">' + esc(k) + '</div><div class="cd">' + esc(c.detail) + "</div></div></div>";
+    }).join("");
+  }
+
+  function renderRuns() {
+    const runs = state.runs || [];
+    if (!runs.length) {
+      $("runsBody").innerHTML = '<tr><td colspan="7" class="empty">No runs in Qdrant yet.</td></tr>';
+      return;
+    }
+    $("runsBody").innerHTML = runs.map(r =>
+      '<tr class="' + (r.active ? "active" : "") + '"><td class="seedcell" title="' + esc(r.id) + '">' + esc(r.seed) + "</td>" +
+      "<td>" + clock(r.startedAt) + "</td><td>" + num(r.cycle) + "</td><td>" + num(r.nodes) + "</td>" +
+      "<td>" + num(r.chunks) + "</td><td>" + num(r.anomalies) + "</td>" +
+      '<td><span class="tag ' + (r.active ? "live" : "") + '">' + esc(r.status) + "</span></td></tr>"
+    ).join("");
+  }
+
+  function drawSparks() {
+    const samples = state.sparkline || [];
+    drawSpark($("cpuSpark"), samples.map(s => Number(s.cpu) || 0), "rgba(245,196,81,.9)", "rgba(245,196,81,.12)");
+  }
+
+  function drawSpark(canvas, values, stroke, fill) {
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(60, rect.width), h = Math.max(30, rect.height || 64);
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (!values.length) {
+      ctx.strokeStyle = "rgba(124,139,153,.22)";
+      ctx.beginPath(); ctx.moveTo(0, h - 1); ctx.lineTo(w, h - 1); ctx.stroke();
+      return;
+    }
+    const max = Math.max(...values, 1);
+    const min = Math.min(...values, 0);
+    const span = Math.max(0.001, max - min);
+    const x = i => (values.length === 1 ? w : (i / (values.length - 1)) * w);
+    const y = v => h - 3 - ((v - min) / span) * (h - 10);
+    ctx.beginPath();
+    values.forEach((v, i) => { i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)); });
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.beginPath();
+    values.forEach((v, i) => { i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)); });
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke();
+    const last = values[values.length - 1];
+    ctx.beginPath(); ctx.arc(w - 1, y(last), 2.5, 0, Math.PI * 2); ctx.fillStyle = stroke; ctx.fill();
+  }
+
+  async function openReport(file) {
+    $("modalTitle").textContent = file;
+    $("modalBody").innerHTML = "Loading...";
+    $("modal").classList.add("open");
+    try {
+      const res = await fetch("/api/report?file=" + encodeURIComponent(file), { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      $("modalBody").innerHTML = markdown(data.text || "");
+    } catch (err) {
+      $("modalBody").innerHTML = '<div class="empty">Could not load report: ' + esc(err.message) + "</div>";
+    }
+  }
+
+  function inline(s) {
+    return s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+  }
+
+  function markdown(text) {
+    const lines = String(text).split(/\r?\n/);
+    let out = [], listOpen = false, para = [];
+    const flushPara = () => {
+      if (!para.length) return;
+      out.push('<p class="think">' + para.map(inline).join("<br>") + "</p>");
+      para = [];
+    };
+    const closeList = () => { if (listOpen) { out.push("</ul>"); listOpen = false; } };
+    for (const raw of lines) {
+      const line = esc(raw);
+      if (/^\s*$/.test(raw)) { flushPara(); closeList(); continue; }
+      let m;
+      if ((m = line.match(/^###\s+(.*)$/))) { flushPara(); closeList(); out.push("<h3>" + inline(m[1]) + "</h3>"); continue; }
+      if ((m = line.match(/^##\s+(.*)$/))) { flushPara(); closeList(); out.push("<h2>" + inline(m[1]) + "</h2>"); continue; }
+      if ((m = line.match(/^#\s+(.*)$/))) { flushPara(); closeList(); out.push("<h1>" + inline(m[1]) + "</h1>"); continue; }
+      if ((m = line.match(/^\s*[-*]\s+(.*)$/))) {
+        flushPara();
+        if (!listOpen) { out.push("<ul>"); listOpen = true; }
+        out.push("<li>" + inline(m[1]) + "</li>");
+        continue;
+      }
+      closeList();
+      para.push(line);
+    }
+    flushPara(); closeList();
+    return out.join("");
+  }
+
+  function queueRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; if (live) render(); });
+  }
+
+  function connect() {
+    if (source) source.close();
+    try {
+      source = new EventSource("/api/stream");
+      source.addEventListener("state", ev => {
+        try { state = JSON.parse(ev.data); queueRender(); } catch (_) {}
+      });
+      source.onopen = () => { lastMessage = Date.now(); };
+      source.onerror = () => {
+        if (source) { source.close(); source = null; }
+        pollLoop();
+      };
+    } catch (_) {
+      pollLoop();
+    }
+    pollLoop();
+  }
+
+  async function pollOnce() {
+    if (!live) return;
+    try {
+      const res = await fetch("/api/state", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      state = await res.json();
+      lastMessage = Date.now();
+      render();
+    } catch (_) {
+      $("statusPill").className = "pill offline";
+      $("statusText").textContent = "OFFLINE";
+    }
+  }
+
+  function pollLoop() {
+    if (pollTimer) return;
+    pollTimer = setInterval(() => {
+      if (!live) return;
+      if (Date.now() - lastMessage > 6000) {
+        if (!source) connectSourceOnly();
+        pollOnce();
+      }
+    }, 3000);
+  }
+
+  function connectSourceOnly() {
+    try {
+      source = new EventSource("/api/stream");
+      source.addEventListener("state", ev => {
+        try { state = JSON.parse(ev.data); queueRender(); } catch (_) {}
+      });
+      source.onopen = () => { lastMessage = Date.now(); };
+      source.onerror = () => { if (source) { source.close(); source = null; } };
+    } catch (_) {}
+  }
+
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeTab = btn.dataset.tab;
+      document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b === btn));
+      lastLiveKey = "";
+      renderLive();
+    });
+  });
+
+  $("liveBtn").addEventListener("click", () => {
+    live = !live;
+    $("liveBtn").classList.toggle("on", live);
+    $("liveBtn").classList.toggle("paused", !live);
+    $("liveBtn").textContent = live ? "LIVE" : "PAUSED";
+    if (live) { pollOnce(); }
+  });
+  $("refreshBtn").addEventListener("click", pollOnce);
+  $("modalClose").addEventListener("click", () => $("modal").classList.remove("open"));
+  $("modal").addEventListener("click", ev => { if (ev.target === $("modal")) $("modal").classList.remove("open"); });
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape") $("modal").classList.remove("open"); });
+  window.addEventListener("resize", () => { if (state) drawSparks(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && live) pollOnce(); });
+
+  setInterval(() => {
+    if (state && live) {
+      status();
+      $("updated").textContent = "updated " + dur((Date.now() - lastMessage) / 1000) + " ago";
+    }
+  }, 1000);
+
+  pollOnce();
+  connect();
+})();
+</script>
+</body>
+</html>

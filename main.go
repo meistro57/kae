@@ -38,6 +38,18 @@ func main() {
 		"Optional path to a saved graph JSON snapshot to resume from")
 	saveGraphPath := flag.String("save-graph", "",
 		"Optional path to save graph JSON snapshot on exit")
+	liveStatePath := flag.String("live-state", os.Getenv("KAE_LIVE_STATE"),
+		"Optional path for a live JSON telemetry snapshot read by kae-dash (env: KAE_LIVE_STATE)")
+	discourseURL := flag.String("discourse-url", "",
+		"Discourse base URL; enables streaming each cycle report to a forum thread (env: DISCOURSE_URL)")
+	discourseKey := flag.String("discourse-api-key", "",
+		"Discourse API key used for streaming (env: DISCOURSE_API_KEY)")
+	discourseUsername := flag.String("discourse-username", "",
+		"Discourse API username for streaming (env: DISCOURSE_API_USERNAME, default: system)")
+	discourseCategory := flag.Int("discourse-category", 0,
+		"Discourse category id for the run topic (env: DISCOURSE_CATEGORY)")
+	discourseTopic := flag.Int("discourse-topic", 0,
+		"Existing Discourse topic id to append cycle posts to (env: DISCOURSE_TOPIC_ID)")
 	debug := flag.Bool("debug", false,
 		"Log debug output to debug.log")
 	headless := flag.Bool("headless", false,
@@ -109,6 +121,23 @@ func main() {
 	cfg.SharedMemory = *shared
 	cfg.ResumeGraphPath = *resumeGraph
 	cfg.SaveGraphPath = *saveGraphPath
+	cfg.LiveStatePath = *liveStatePath
+
+	if *discourseURL != "" {
+		cfg.DiscourseURL = *discourseURL
+	}
+	if *discourseKey != "" {
+		cfg.DiscourseAPIKey = *discourseKey
+	}
+	if *discourseUsername != "" {
+		cfg.DiscourseUsername = *discourseUsername
+	}
+	if *discourseCategory > 0 {
+		cfg.DiscourseCategory = *discourseCategory
+	}
+	if *discourseTopic > 0 {
+		cfg.DiscourseTopicID = *discourseTopic
+	}
 
 	cfg.EnsembleMode = *ensembleMode
 	if *ensembleModels != "" {

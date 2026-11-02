@@ -8,8 +8,9 @@ report*.md
 report*.html
 
 # Compiled binaries
-kae
-kae-headless-test
+/kae
+/kae-dash
+/kae-headless-test
 kae-analyzer/kae-analyzer
 mcp/kae_mcp
 mcp/kae-mcp
@@ -21,3 +22,4 @@ kae-lens/lens.log
 
 think_*.log
 qdrant_storage/
+.kae-dash/

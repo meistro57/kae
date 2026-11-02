@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -19,6 +20,7 @@ type Config struct {
 	SharedMemory    bool
 	ResumeGraphPath string
 	SaveGraphPath   string
+	LiveStatePath   string
 
 	// Embeddings — optional OpenAI-compatible endpoint
 	EmbeddingsURL   string
@@ -48,6 +50,18 @@ type Config struct {
 	// Citation crawl (Tier 2 — wired into score phase)
 	CiteCrawlEnabled         bool    // trigger citation crawl on anomaly detection
 	CitationAnomalyThreshold float64 // min anomaly score to trigger crawl (0–1)
+
+	// Discourse streaming (Tier 2) — one cycle report = one forum post
+	DiscourseURL      string
+	DiscourseAPIKey   string
+	DiscourseUsername string
+	DiscourseCategory int
+	DiscourseTopicID  int
+}
+
+// DiscourseEnabled reports whether cycle reports should be streamed to a forum.
+func (c Config) DiscourseEnabled() bool {
+	return strings.TrimSpace(c.DiscourseURL) != "" && strings.TrimSpace(c.DiscourseAPIKey) != ""
 }
 
 func Load() (*Config, error) {
@@ -68,6 +82,13 @@ func Load() (*Config, error) {
 		EmbeddingsURL:   os.Getenv("EMBEDDINGS_URL"),
 		EmbeddingsKey:   os.Getenv("EMBEDDINGS_KEY"),
 		EmbeddingsModel: envOr("EMBEDDINGS_MODEL", "text-embedding-3-small"),
+		LiveStatePath:   os.Getenv("KAE_LIVE_STATE"),
+		// Discourse cycle streaming — enabled when URL and key are both set
+		DiscourseURL:      os.Getenv("DISCOURSE_URL"),
+		DiscourseAPIKey:   os.Getenv("DISCOURSE_API_KEY"),
+		DiscourseUsername: envOr("DISCOURSE_API_USERNAME", "system"),
+		DiscourseCategory: envInt("DISCOURSE_CATEGORY"),
+		DiscourseTopicID:  envInt("DISCOURSE_TOPIC_ID"),
 		// Run controller defaults
 		NoveltyThreshold: 0.05,
 		StagnationWindow: 3,
@@ -118,4 +139,12 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func envInt(key string) int {
+	v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
+	if err != nil {
+		return 0
+	}
+	return v
 }
