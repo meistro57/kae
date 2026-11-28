@@ -106,31 +106,39 @@ func (c *Client) SearchChunks(vector []float32, topK int, filter map[string]any)
 
 // NodeRecord is a persisted graph node across runs
 type NodeRecord struct {
-	ID      string
-	Label   string
-	Domain  string
-	RunID   string
-	Weight  float64
-	Anomaly bool
-	Sources []string
-	Cycle   int
-	Vector  []float32 // embedding of the node label
+	ID               string
+	Label            string
+	Domain           string
+	RunID            string
+	Weight           float64
+	Anomaly          bool
+	Sources          []string
+	DomainConfidence float64 // carried up from the source chunk (KAE hardening: receipts must survive the layer)
+	Cycle            int
+	Vector           []float32 // embedding of the node label
 }
 
-// StoreNode persists a graph node with its embedding for cross-run comparison
+// StoreNode persists a graph node with its embedding for cross-run comparison.
+// KAE hardening (2026-11-28): node now carries `sources` and `domain_confidence`
+// forward from the chunk layer so a node (a claim in the graph) has an address and
+// a confidence, instead of being a bare un-sourced label.
 func (c *Client) StoreNode(node *NodeRecord) error {
+	payload := map[string]any{
+		"label":   node.Label,
+		"domain":  node.Domain,
+		"run_id":  node.RunID,
+		"weight":  node.Weight,
+		"anomaly": node.Anomaly,
+		"cycle":   node.Cycle,
+		"sources": node.Sources,
+	}
+	if node.DomainConfidence > 0 {
+		payload["domain_confidence"] = node.DomainConfidence
+	}
 	point := map[string]any{
 		"id":     pointID(node.ID),
 		"vector": node.Vector,
-		"payload": map[string]any{
-			"label":   node.Label,
-			"domain":  node.Domain,
-			"run_id":  node.RunID,
-			"weight":  node.Weight,
-			"anomaly": node.Anomaly,
-			"sources": node.Sources,
-			"cycle":   node.Cycle,
-		},
+		"payload": payload,
 	}
 	return c.upsertPoints(CollectionNodes, []map[string]any{point})
 }

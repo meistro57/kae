@@ -513,6 +513,40 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) {
 		}
 	}
 
+	// KAE hardening (2026-11-28): carry this topic's source URLs + mean domain
+	// confidence onto the ingested node so the layer transition does not drop the
+	// receipt. A node (claim) with no source/confidence was the week's core
+	// failure, baked into this schema; aggregate from the full chunk set.
+	outSources := []string{}
+	seenURL := map[string]bool{}
+	for _, c := range chunks {
+		if c.Source == "" || seenURL[c.Source] {
+			continue
+		}
+		seenURL[c.Source] = true
+		outSources = append(outSources, c.Source)
+	}
+	outConf := 0.0
+	{
+		cTexts := make([]string, len(chunks))
+		cSrcs := make([]string, len(chunks))
+		for k, c := range chunks {
+			cTexts[k] = c.Text
+			cSrcs[k] = c.Source
+		}
+		class := ingestion.ClassifyDomainBatch(cTexts, cSrcs, e.fast)
+		sumC, nC := 0.0, 0
+		for _, d := range class {
+			if d.Confidence > 0 {
+				sumC += d.Confidence
+				nC++
+			}
+		}
+		if nC > 0 {
+			outConf = sumC / float64(nC)
+		}
+	}
+
 	topicVec, err := e.embedder.Embed(topic)
 	if err == nil {
 		e.graph.UpsertNode(&graph.Node{
@@ -520,16 +554,19 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) {
 			Label:  topic,
 			Domain: "ingested",
 			Weight: 1.0,
+			Sources: outSources,
 			Vector: topicVec,
 		})
 		_ = e.qdrant.StoreNode(&store.NodeRecord{
-			ID:     fmt.Sprintf("%s_%s", e.runID, slugify(topic)),
-			Label:  topic,
-			Domain: "ingested",
-			RunID:  e.runID,
-			Weight: 1.0,
-			Cycle:  e.cycle,
-			Vector: topicVec,
+			ID:               fmt.Sprintf("%s_%s", e.runID, slugify(topic)),
+			Label:            topic,
+			Domain:           "ingested",
+			RunID:            e.runID,
+			Weight:           1.0,
+			Sources:          outSources,
+			DomainConfidence: outConf,
+			Cycle:            e.cycle,
+			Vector:           topicVec,
 		})
 	}
 }
@@ -1019,14 +1056,15 @@ func (e *Engine) syncNodesToQdrant() {
 			n.Vector = vec
 		}
 		_ = e.qdrant.StoreNode(&store.NodeRecord{
-			ID:      fmt.Sprintf("%s_%s", e.runID, n.ID),
-			Label:   n.Label,
-			Domain:  n.Domain,
-			RunID:   e.runID,
-			Weight:  n.Weight,
-			Anomaly: n.Anomaly,
-			Cycle:   e.cycle,
-			Vector:  n.Vector,
+			ID:               fmt.Sprintf("%s_%s", e.runID, n.ID),
+			Label:            n.Label,
+			Domain:           n.Domain,
+			RunID:            e.runID,
+			Weight:           n.Weight,
+			Sources:          n.Sources,
+			Anomaly:          n.Anomaly,
+			Cycle:            e.cycle,
+			Vector:           n.Vector,
 		})
 	}
 }
