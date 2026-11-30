@@ -24,6 +24,13 @@ type Writer struct {
 }
 
 // NewWriter creates a Writer.
+// correctionRunTopicKey is the payload key the lens writer uses for the run's
+// exploration label. It must NOT be a key the neighbor decoder treats as a
+// content domain (domain/semantic_domain/topic), or a correction is read back
+// with its domain equal to the run topic — the contamination 7d1b9f9 fixed for
+// kae_chunks. TestLensCorrectionDoesNotContaminateDomain asserts this.
+const correctionRunTopicKey = "run_topic"
+
 func NewWriter(qc *qdrantclient.Client, llmClient *llm.Client, findingsCollection, knowledgeCollection string) *Writer {
 	return &Writer{
 		qc:                  qc,
@@ -169,7 +176,13 @@ func (w *Writer) WriteCorrectionChunks(ctx context.Context, findings []*collecti
 				// kae_chunks schema fields so KAE's search phase picks this up
 				"source": qdrant.NewValueString("lens_correction"),
 				"text":   qdrant.NewValueString(f.Correction),
-				"topic":  qdrant.NewValueString(topic),
+				// run_topic is the EXPLORATION label, not a content classification.
+				// Writing it as "topic" let the neighbor decoder's domain -> semantic_domain
+				// -> topic fallback read a correction's domain back as the run topic, which is
+				// the contamination 7d1b9f9 fixed for kae_chunks (issue #7).
+				correctionRunTopicKey: qdrant.NewValueString(topic),
+				// semantic_domain stays unset here: a generated correction has no measured
+				// content domain. An empty domain is honest; the run topic is not.
 				"run_id": qdrant.NewValueString("lens_" + f.BatchID),
 				// Correction metadata
 				"lens_processed":        qdrant.NewValueBool(true), // skip re-processing
