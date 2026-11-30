@@ -40,7 +40,12 @@ type Chunk struct {
 	SemanticDomain   string  // what this chunk is actually about (content classification)
 	DomainConfidence float64 // classifier confidence 0.0–1.0
 	RunID            string  // which KAE run produced this
-	Vector           []float32
+	// LensCorrection marks AI-generated correction provenance (issue #7).
+	// kae-lens writes lens_correction=true on chunks it injects; losing the
+	// flag at the store boundary makes an AI correction indistinguishable
+	// from a primary source passage.
+	LensCorrection bool
+	Vector         []float32
 }
 
 // StoreChunk upserts a text chunk with its embedding
@@ -55,6 +60,7 @@ func (c *Client) StoreChunk(chunk *Chunk) error {
 			"semantic_domain":   chunk.SemanticDomain,
 			"domain_confidence": chunk.DomainConfidence,
 			"run_id":            chunk.RunID,
+			"lens_correction":   chunk.LensCorrection,
 		},
 	}
 	return c.upsertPoints(CollectionChunks, []map[string]any{point})
@@ -97,6 +103,7 @@ func (c *Client) SearchChunks(vector []float32, topK int, filter map[string]any)
 			SemanticDomain:   strVal(r.Payload, "semantic_domain"),
 			DomainConfidence: floatVal(r.Payload, "domain_confidence"),
 			RunID:            strVal(r.Payload, "run_id"),
+			LensCorrection:   boolVal(r.Payload, "lens_correction"),
 		})
 	}
 	return chunks, nil
