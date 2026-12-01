@@ -1848,3 +1848,61 @@ services:
 **This is consciousness archaeology at scale, brother. 🤘**
 
 Let's build the tool that finds what they don't want us to see.
+
+---
+
+## 🔧 Maintenance Log
+
+Entries here record completed work that changed behaviour, with the receipt
+that lets anyone re-check it. Not a changelog of every commit — only changes
+that alter what the engine does or what its output means.
+
+### 2026-11-30 — Issue #7: lens correction provenance (M008 + M009)
+
+**Defect.** Generated lens corrections were losing two properties between the
+writer and the reader:
+
+1. `lens_correction: true` was written by `kae-lens/internal/lens/writer.go`
+   but never persisted by `internal/store/qdrant.go` and never decoded on
+   read. A correction returned by `SearchChunks` was indistinguishable from
+   primary source text.
+2. The writer emitted the run topic under `"topic"`. The neighbour decoder
+   falls back `domain → semantic_domain → topic`, so a correction read back
+   carried the *run topic* as its `Domain` — reintroducing the cross-domain
+   contamination `7d1b9f9` had removed, inside generated artefacts.
+
+**Fix.** `LensCorrection bool` on `Chunk`, persisted in the payload and
+decoded on read; run topic extracted to `correctionRunTopicKey` so writer and
+test share one constant.
+
+**Receipt.**
+```
+internal/store/lens_correction_test.go
+  TestStoreChunkPreservesLensCorrection      PASS
+  TestSearchChunksReadsLensCorrection        PASS
+kae-lens/internal/lens/domain_contamination_test.go
+  TestLensCorrectionDoesNotContaminateDomain PASS
+  TestLensCorrectionKeepsRunTopicSeparate    PASS
+```
+Re-verified by reverting the constant to `"topic"`: both contamination tests
+fail. A test that cannot fail is not a test.
+
+**Note on scope.** These tests run against `httptest` fakes, not a live
+Qdrant. The payload shape is asserted; the round trip through a real collection
+was not exercised. That limit is recorded rather than implied.
+
+### 2026-11-30 — CI formatting gate
+
+**Defect.** `gofmt -l` is the first CI step, and main had been failing it for
+weeks — every recent run died in 13–18 seconds on formatting alone. Seven
+files were unformatted. Nothing surfaced it locally because there was no local
+check.
+
+**Fix.** All seven formatted; `Makefile` with `fmt`/`fmt-check`/`ci`
+targets across all four modules; `.githooks/pre-commit` refuses a commit that
+would fail `gofmt -l`. Install with `make hooks`.
+
+**Receipt.** `make fmt-check` passes on the tree; deliberately breaking
+formatting in `qdrant.go` makes it exit non-zero naming the file. The gate was
+tested in both directions.
+

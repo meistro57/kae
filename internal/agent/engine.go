@@ -550,12 +550,12 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) {
 	topicVec, err := e.embedder.Embed(topic)
 	if err == nil {
 		e.graph.UpsertNode(&graph.Node{
-			ID:     slugify(topic),
-			Label:  topic,
-			Domain: "ingested",
-			Weight: 1.0,
+			ID:      slugify(topic),
+			Label:   topic,
+			Domain:  "ingested",
+			Weight:  1.0,
 			Sources: outSources,
-			Vector: topicVec,
+			Vector:  topicVec,
 		})
 		_ = e.qdrant.StoreNode(&store.NodeRecord{
 			ID:               fmt.Sprintf("%s_%s", e.runID, slugify(topic)),
@@ -1056,15 +1056,15 @@ func (e *Engine) syncNodesToQdrant() {
 			n.Vector = vec
 		}
 		_ = e.qdrant.StoreNode(&store.NodeRecord{
-			ID:               fmt.Sprintf("%s_%s", e.runID, n.ID),
-			Label:            n.Label,
-			Domain:           n.Domain,
-			RunID:            e.runID,
-			Weight:           n.Weight,
-			Sources:          n.Sources,
-			Anomaly:          n.Anomaly,
-			Cycle:            e.cycle,
-			Vector:           n.Vector,
+			ID:      fmt.Sprintf("%s_%s", e.runID, n.ID),
+			Label:   n.Label,
+			Domain:  n.Domain,
+			RunID:   e.runID,
+			Weight:  n.Weight,
+			Sources: n.Sources,
+			Anomaly: n.Anomaly,
+			Cycle:   e.cycle,
+			Vector:  n.Vector,
 		})
 	}
 }

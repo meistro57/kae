@@ -26,9 +26,9 @@ type LensFinding struct {
 	// Only populated for IDs whose source field is an HTTP(S) URL.
 	SourceURLs    map[string]string `json:"source_urls,omitempty"`
 	EmbeddingText string            `json:"embedding_text"`
-	CreatedAt     int64  `json:"created_at"`
-	Reviewed      bool   `json:"reviewed"`
-	BatchID       string `json:"batch_id"`
+	CreatedAt     int64             `json:"created_at"`
+	Reviewed      bool              `json:"reviewed"`
+	BatchID       string            `json:"batch_id"`
 }
 
 // LensFindingsCollectionName is the Qdrant collection name for Lens synthesis findings.

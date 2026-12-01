@@ -22,9 +22,9 @@ import (
 )
 
 const (
-	qdrantURL       = "http://localhost:6333"
-	collection      = "kae_chunks"
-	defaultBatch    = 100
+	qdrantURL    = "http://localhost:6333"
+	collection   = "kae_chunks"
+	defaultBatch = 100
 )
 
 func main() {

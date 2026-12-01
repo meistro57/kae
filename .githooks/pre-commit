@@ -1,0 +1,20 @@
+#!/bin/sh
+# Pre-commit: refuse to commit unformatted Go.
+#
+# Rationale: CI's first step is `gofmt -l`. A commit that fails it costs a
+# round-trip through GitHub to discover, and (as of 2026-11-30) main had been
+# red for weeks on formatting alone. Catching it here makes the failure
+# impossible rather than detectable.
+#
+# Install once per clone:  make hooks
+
+echo "pre-commit: checking gofmt..."
+if ! make fmt-check >/tmp/kae-fmt-check.$$ 2>&1; then
+    cat /tmp/kae-fmt-check.$$
+    rm -f /tmp/kae-fmt-check.$$
+    echo ""
+    echo "Commit refused: unformatted Go. Run 'make fmt' and re-stage."
+    exit 1
+fi
+rm -f /tmp/kae-fmt-check.$$
+exit 0

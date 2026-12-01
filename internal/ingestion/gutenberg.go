@@ -28,9 +28,9 @@ type gutendexBook struct {
 
 // BlacklistEntry represents a contaminated book entry
 type BlacklistEntry struct {
-	Title          string `json:"title"`
-	Reason         string `json:"reason"`
-	DetectionDate  string `json:"detection_date"`
+	Title         string `json:"title"`
+	Reason        string `json:"reason"`
+	DetectionDate string `json:"detection_date"`
 }
 
 // GutenbergBlacklist structure
@@ -157,13 +157,13 @@ Return ONLY valid JSON array of numbers. No explanation.`, topic, bookDescriptio
 	for _, idx := range indices {
 		if idx >= 0 && idx < len(KAEBookList) {
 			book := KAEBookList[idx]
-			
+
 			// Check blacklist
 			if blacklisted, reason := isBlacklisted(book.Title); blacklisted {
 				fmt.Printf("⚠️  BLACKLIST: Skipping '%s' - %s\n", book.Title, reason)
 				continue
 			}
-			
+
 			selected = append(selected, book)
 		}
 		// Limit to 3

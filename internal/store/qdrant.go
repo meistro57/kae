@@ -143,8 +143,8 @@ func (c *Client) StoreNode(node *NodeRecord) error {
 		payload["domain_confidence"] = node.DomainConfidence
 	}
 	point := map[string]any{
-		"id":     pointID(node.ID),
-		"vector": node.Vector,
+		"id":      pointID(node.ID),
+		"vector":  node.Vector,
 		"payload": payload,
 	}
 	return c.upsertPoints(CollectionNodes, []map[string]any{point})

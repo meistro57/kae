@@ -3,10 +3,7 @@ package ingestion
 import (
 	"strings"
 	"testing"
-
 )
-
-
 
 func TestParseArxivFeedParsesEntries(t *testing.T) {
 	t.Parallel()

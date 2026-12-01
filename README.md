@@ -648,3 +648,57 @@ docker run --rm --log-driver none \
 ---
 
 *KAE v1.0 — Built in WSL2 | Go | OpenRouter · Anthropic · OpenAI · Gemini · Ollama | Qdrant v1.19.1 | Pure curiosity*
+
+---
+
+## Lens Corrections and Provenance (issue #7)
+
+KAE can generate *lens corrections* — analytical passages written by a model
+about ingested material rather than lifted from it. They are useful, and they
+are a different kind of thing from a source passage. Two properties keep that
+distinction intact through storage and retrieval:
+
+- **`lens_correction: true`** on the stored chunk, so a correction is never
+  returned looking like primary source text.
+- **The run topic is written under its own payload key**, never under
+  `"topic"`. The neighbour decoder falls back
+  `domain → semantic_domain → topic`, so a correction that leaked its run
+  topic into `"topic"` would be read back with `Domain` equal to the run
+  topic — reintroducing the cross-domain contamination that `7d1b9f9` removed,
+  but inside generated artefacts where it is harder to notice.
+
+Both are covered by tests that bind to the writer's own key constant rather
+than a hardcoded string, so reverting the fix makes them fail:
+
+```
+internal/store/lens_correction_test.go          TestStoreChunkPreservesLensCorrection
+                                                TestSearchChunksReadsLensCorrection
+kae-lens/internal/lens/domain_contamination_test.go
+                                                TestLensCorrectionDoesNotContaminateDomain
+                                                TestLensCorrectionKeepsRunTopicSeparate
+```
+
+Design rule this encodes: **a generated artefact must carry the same
+provenance discipline as a stored one.** Retrieval that cannot distinguish
+"a model said this" from "the source said this" is not retrieval, it is
+conflation.
+
+See `CONTAMINATION_FIX_PLAN.md` for the original contamination analysis;
+this section covers the case that analysis did not anticipate — contamination
+returning through the writer rather than the ingest path.
+
+---
+
+## Development
+
+```bash
+make fmt      # format every Go module in place
+make test     # run tests in every module
+make ci       # what CI runs: fmt-check + vet + build + test
+make hooks    # install the pre-commit gofmt hook (once per clone)
+```
+
+CI fails on `gofmt -l`, which is checked per module (`.`, `kae-lens`,
+`mcp`, `kae-analyzer`). Run `make hooks` once after cloning and the check
+runs before every commit instead of after every push.
+

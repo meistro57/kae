@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	collectionName  = "kae_study"
-	targetAddr      = "localhost:6334"
-	embeddingModel  = "text-embedding-3-small"
-	embeddingDims   = 384
-	batchSize       = 50
+	collectionName = "kae_study"
+	targetAddr     = "localhost:6334"
+	embeddingModel = "text-embedding-3-small"
+	embeddingDims  = 384
+	batchSize      = 50
 )
 
 func main() {
