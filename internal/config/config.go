@@ -11,13 +11,21 @@ import (
 
 type Config struct {
 	// Core
-	OpenRouterKey   string
-	Model           string // primary thinking model
-	FastModel       string // cheap bulk model
-	QdrantURL       string
-	MaxCycles       int
-	Seed            string
-	SharedMemory    bool
+	OpenRouterKey string
+	Model         string // primary thinking model
+	FastModel     string // cheap bulk model
+	QdrantURL     string
+	MaxCycles     int
+	Seed          string
+	SharedMemory  bool
+	// ArxivCategories overrides the built-in arXiv category list used for
+	// ingestion. The default list is physics/biology/AI oriented; a question
+	// in mathematics or another field will be starved of its own literature
+	// unless the categories are set explicitly. Empty = use the default.
+	ArxivCategories []string
+	// ArxivMaxPerCat is how many papers are fetched per category per ingest
+	// phase. Zero means use the built-in default (1).
+	ArxivMaxPerCat  int
 	ResumeGraphPath string
 	SaveGraphPath   string
 	LiveStatePath   string

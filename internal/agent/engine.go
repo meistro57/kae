@@ -317,7 +317,18 @@ doneDrain:
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		papers, err := ingestion.ArxivSearchMulti(topic, ingestion.KAEArxivCategories, 1)
+		// Category selection is operator-controlled: the built-in list is
+		// physics/biology/AI oriented, so a mathematics question would be
+		// starved of its own literature unless the caller overrides it.
+		cats := ingestion.KAEArxivCategories
+		if len(e.cfg.ArxivCategories) > 0 {
+			cats = e.cfg.ArxivCategories
+		}
+		perCat := 1
+		if e.cfg.ArxivMaxPerCat > 0 {
+			perCat = e.cfg.ArxivMaxPerCat
+		}
+		papers, err := ingestion.ArxivSearchMulti(topic, cats, perCat)
 		if err != nil {
 			return
 		}

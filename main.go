@@ -33,6 +33,12 @@ func main() {
 		"Max cycles — 0 means run until graph stabilizes")
 	seed := flag.String("seed", "",
 		"Optional seed topic — leave empty for autonomous start")
+	arxivCats := flag.String("arxiv-categories", "",
+		"Comma-separated arXiv categories to ingest, overriding the built-in list.\n"+
+			"Example: math.MG,math.CO,math.GT for convex/metric geometry.\n"+
+			"Leave empty to use the default (physics/biology/AI oriented).")
+	arxivMax := flag.Int("arxiv-max-per-cat", 1,
+		"Max papers fetched per arXiv category per ingest phase")
 	shared := flag.Bool("shared", false,
 		"Use shared memory across runs")
 	resumeGraph := flag.String("resume-graph", "",
@@ -124,6 +130,14 @@ func main() {
 	cfg.MaxCycles = *cycles
 	cfg.Seed = *seed
 	cfg.SharedMemory = *shared
+	if *arxivCats != "" {
+		for _, c := range strings.Split(*arxivCats, ",") {
+			if c = strings.TrimSpace(c); c != "" {
+				cfg.ArxivCategories = append(cfg.ArxivCategories, c)
+			}
+		}
+	}
+	cfg.ArxivMaxPerCat = *arxivMax
 	cfg.ResumeGraphPath = *resumeGraph
 	cfg.SaveGraphPath = *saveGraphPath
 	cfg.LiveStatePath = *liveStatePath

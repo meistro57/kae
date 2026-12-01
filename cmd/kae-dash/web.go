@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"time"
 )
@@ -21,6 +22,18 @@ type Server struct {
 
 func NewServer(collector *Collector, cfg Config) *Server {
 	return &Server{collector: collector, cfg: cfg}
+}
+
+// CheckBind reports whether the configured address can be bound, without
+// serving. Call this BEFORE any success message: a port collision used to
+// print "KAE live dashboard: <url>" and then die, and because whatever owns
+// the port keeps answering, the URL looked live and correct.
+func (s *Server) CheckBind() error {
+	ln, err := net.Listen("tcp", s.cfg.Addr)
+	if err != nil {
+		return fmt.Errorf("cannot bind %s: %w. The port may be in use; pick another with --addr. A page answering on this port is NOT evidence this dashboard is running.", s.cfg.Addr, err)
+	}
+	return ln.Close()
 }
 
 func (s *Server) ListenAndServe(ctx context.Context) error {

@@ -69,6 +69,14 @@ func main() {
 	go collector.Run(ctx)
 
 	srv := NewServer(collector, cfg)
+
+	// Fail before announcing. Anything printed before a failed bind is a
+	// success claim about a server that never started.
+	if err := srv.CheckBind(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	url := displayURL(cfg)
 	fmt.Printf("KAE live dashboard: %s\n", url)
 	if cfg.Token == "" {
