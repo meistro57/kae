@@ -90,6 +90,12 @@ type Chunk struct {
 	// from a primary source passage.
 	LensCorrection bool
 	Vector         []float32
+
+	// Embedding-space manifest recorded with the vector (issue #13). Without
+	// these, a reader can only guess the producer model from the dimensions.
+	EmbeddingModel string
+	EmbeddingDims  int
+	EmbeddingSpace string // compact identity: model:dimensions:distance:version
 }
 
 // StoreChunk upserts a text chunk with its embedding.
@@ -118,18 +124,32 @@ func (c *Client) StoreChunks(chunks []*Chunk) error {
 		if err := validateVector(chunk.Vector, VectorDim); err != nil {
 			return fmt.Errorf("chunk %q: %w", chunk.ID, err)
 		}
+
+		payload := map[string]any{
+			"text":              chunk.Text,
+			"source":            chunk.Source,
+			"run_topic":         chunk.RunTopic,
+			"semantic_domain":   chunk.SemanticDomain,
+			"domain_confidence": chunk.DomainConfidence,
+			"run_id":            chunk.RunID,
+			"lens_correction":   chunk.LensCorrection,
+		}
+		// Only record a manifest when the caller knows it; an empty value is
+		// an honest "unknown", not a space name.
+		if chunk.EmbeddingModel != "" {
+			payload["embedding_model"] = chunk.EmbeddingModel
+		}
+		if chunk.EmbeddingDims > 0 {
+			payload["embedding_dims"] = chunk.EmbeddingDims
+		}
+		if chunk.EmbeddingSpace != "" {
+			payload["embedding_space"] = chunk.EmbeddingSpace
+		}
+
 		points = append(points, map[string]any{
-			"id":     pointID(chunk.ID),
-			"vector": chunk.Vector,
-			"payload": map[string]any{
-				"text":              chunk.Text,
-				"source":            chunk.Source,
-				"run_topic":         chunk.RunTopic,
-				"semantic_domain":   chunk.SemanticDomain,
-				"domain_confidence": chunk.DomainConfidence,
-				"run_id":            chunk.RunID,
-				"lens_correction":   chunk.LensCorrection,
-			},
+			"id":      pointID(chunk.ID),
+			"vector":  chunk.Vector,
+			"payload": payload,
 		})
 	}
 	return c.upsertPoints(CollectionChunks, points)
@@ -269,6 +289,9 @@ func (c *Client) SearchChunks(vector []float32, topK int, filter map[string]any)
 			DomainConfidence: floatVal(r.Payload, "domain_confidence"),
 			RunID:            strVal(r.Payload, "run_id"),
 			LensCorrection:   boolVal(r.Payload, "lens_correction"),
+			EmbeddingModel:   strVal(r.Payload, "embedding_model"),
+			EmbeddingDims:    intVal(r.Payload, "embedding_dims"),
+			EmbeddingSpace:   strVal(r.Payload, "embedding_space"),
 		})
 	}
 	return chunks, nil

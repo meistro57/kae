@@ -111,7 +111,8 @@ Responses are validated before use: exactly one vector per input, per-item `inde
 ```
 Input:  []store.Chunk (batches of 20)
 Output: verified points in kae_chunks
-Struct: store.Chunk{ID, Text, Source, RunTopic, SemanticDomain, DomainConfidence, RunID, LensCorrection, Vector}
+Struct: store.Chunk{ID, Text, Source, RunTopic, SemanticDomain, DomainConfidence, RunID, LensCorrection, Vector,
+                    EmbeddingModel, EmbeddingDims, EmbeddingSpace}
 Boundary: HTTP PUT /collections/kae_chunks/points?wait=true (REST to localhost:6333)
 Then:     HTTP POST /collections/kae_chunks/points (readback by ID)
 ```
@@ -202,6 +203,9 @@ The Lens Synthesizer and Reasoner are **pipeline-stage work** (stays in Go or a 
 | `run_id` | string | Which KAE run ingested this |
 | `lens_processed` | bool | Lens has processed this point (set to true before reasoning begins) |
 | `lens_correction` | bool | Written by Lens correction pass; permanently excluded from re-processing |
+| `embedding_model` | string | Producer model recorded with the vector (new writes only; older points have none) |
+| `embedding_dims` | int | Vector size recorded with the vector |
+| `embedding_space` | string | Compact identity: `model:dimensions:distance:version` |
 
 Vector: 1536-dim, Cosine distance (verified on startup; a mismatch is refused). IDs: uint64 FNV-1a hash of the deterministic chunk ID string (`<run_id>_<slug(topic)>_<index>`).
 

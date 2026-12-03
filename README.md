@@ -733,6 +733,10 @@ What the engine does now:
   wrong size. `EMBEDDINGS_URL`, `EMBEDDINGS_KEY`, `EMBEDDINGS_MODEL` and
   `EMBEDDINGS_DIM` are the configuration surface — there is no local hashing
   fallback.
+- **New vectors carry their manifest.** Each new chunk records
+  `embedding_model`, `embedding_dims` and `embedding_space`
+  (`model:dimensions:distance:version`). Older points have no producer model,
+  which the audit reports as `unrecorded` rather than guessing.
 
 Covered by failure-injection tests:
 
@@ -740,19 +744,41 @@ Covered by failure-injection tests:
 internal/embeddings/embedder_validation_test.go
     short / reordered / duplicate-index responses, wrong dimension,
     zero and non-finite vectors, 5xx retry, 4xx no-retry
+internal/embeddings/manifest_test.go
+    manifest identity and compatibility
 internal/store/write_hardening_test.go
     wait acknowledgement, mid-batch 5xx retry, bounded attempts, readback
 internal/store/collection_config_test.go
     matching collection, wrong size, wrong distance, named vectors, creation
+internal/store/embedding_manifest_test.go
+    manifest persisted, absent when unknown, read back
 internal/agent/embed_test.go
     full verification, partial batch failure, unreadable readback,
     embedding-space refusal, checkpoint resume
+kae-analyzer/audit_test.go
+    read-only guarantee, payload coverage, duplicate split, unknown keys,
+    producer recording, dimension mismatch
 ```
 
-**Scope note.** These tests use `httptest` fakes. They assert request shape and
-client behaviour, not a round trip against a live Qdrant. The audit in issue
-#13 (actual corpus counts, producer model per collection) still requires a
-read-only pass over the real deployment.
+**Read-only inventory.** `kae-analyzer audit` inventories collections without
+writing: exact counts, sampled payload coverage, missing fields, repeated
+`source`+`text` pairs split into same-run and cross-run, recorded producers,
+unknown payload keys, and vector size/distance against the expected space. The
+first run is committed at `Reports/qdrant_inventory_2026-12-03.md`. It found
+KAE's collections at 1536/Cosine as expected, 107 repeated chunk pairs in
+`kae_chunks` (47 same-run, 60 cross-run), no recorded producer on old KAE
+points, and Meta-Bridge and FIELDWORK in a separate 3072-dim space
+(FIELDWORK records `google/gemini-embedding-2`).
+
+**Remaining for issue #13.** Retrieval-quality tests with independent queries,
+negatives and counterexamples, and model-aware repair planning with cost
+estimates. No repair or re-embed has been performed; the audit is inventory
+only.
+
+**Scope note.** The Go tests use `httptest` fakes: they assert request shape and
+client behaviour, not a round trip against a live Qdrant. The audit is the
+opposite trade-off — it reads the live deployment but draws no retrieval-quality
+conclusion from it.
 
 ---
 

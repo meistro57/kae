@@ -1890,7 +1890,7 @@ dimensions, zero/non-finite vectors, 4xx vs 5xx retry bounds, mid-batch Qdrant
 **Note on scope.** Tests run against `httptest` fakes; persistence is asserted
 at the request/response boundary, not against a live Qdrant.
 
-### 2026-12-03 — Issue #13: embedding-space compatibility (partial)
+### 2026-12-03 — Issue #13: embedding-space compatibility and read-only audit
 
 **Defect.** `ensureCollection` returned success for any existing collection on
 HTTP 200 without inspecting its vector configuration, while writes assumed
@@ -1905,17 +1905,35 @@ wrong-sized query vectors before sending them. `EMBEDDINGS_URL`, `KEY`,
 but unused), and the README's non-existent feature-hashing fallback was
 removed.
 
+New chunk writes also record their manifest (`embedding_model`,
+`embedding_dims`, `embedding_space`), so the producing space is evidence rather
+than an assumption; older points record nothing and are reported as unknown.
+
+**Audit.** `kae-analyzer audit` inventories collections without writing:
+configuration, exact counts, sampled payload coverage, missing fields, repeated
+`source`+`text` pairs split same-run/cross-run, recorded producers, unknown
+payload keys, and all-zero/missing vectors. It refuses to infer a producer from
+a collection name or a vector size, and marks sampling limits explicitly.
+
 **Receipt.**
 ```
 internal/store/collection_config_test.go          PASS
+internal/store/embedding_manifest_test.go         PASS
+internal/embeddings/manifest_test.go              PASS
+kae-analyzer/audit_test.go                        PASS
+Reports/qdrant_inventory_2026-12-03.md            generated read-only
 ```
-Covers matching space, single named vector, wrong size, wrong distance,
-multiple vector spaces, creation of a missing collection, and query refusal.
+Audit of the local deployment on 2026-12-03: `kae_chunks` 484 points,
+`kae_nodes` 149, `kae_meta_graph` 148 — all 1536-dim Cosine as expected, no
+missing or zero vectors, no recorded producer on old points. `kae_chunks` holds
+107 repeated `source`+`text` pairs (47 same-run, 60 cross-run). `mb_chunks`
+(69,026), `mb_sources` (142) and `fieldwork` (645) are 3072-dim and live in a
+different space; FIELDWORK records `google/gemini-embedding-2`, Meta-Bridge and
+KAE record nothing.
 
-**Note on scope.** The read-only corpus/space audit in the issue (actual
-counts, producer model per collection, duplicates, coverage) needs a live
-deployment and is not part of this change. No migration or re-embed was
-performed.
+**Note on scope.** No migration, repair or re-embed was performed. Remaining for
+this issue: retrieval-quality tests with independent queries, negatives and
+counterexamples, and model-aware repair planning with cost estimates.
 
 ### 2026-11-30 — Issue #7: lens correction provenance (M008 + M009)
 

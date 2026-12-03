@@ -79,6 +79,14 @@ Restart Claude Code after changing MCP config.
 
 The meta-graph (`kae_meta_graph`) is updated automatically after every run unless `--no-meta-graph` is set.
 
+Read-only collection inventory (counts, vector space, payload coverage,
+duplicates, recorded producer models — no writes):
+
+```bash
+cd kae-analyzer && go run . audit
+cd kae-analyzer && go run . audit --all --sample 2000 --out inventory.md
+```
+
 ## Key invariants
 
 **Always use `qdrantclient.PointIDStr(id)` — never `id.GetUuid()` — when extracting IDs from Qdrant points.**  
@@ -88,7 +96,7 @@ The meta-graph (`kae_meta_graph`) is updated automatically after every run unles
 
 **Optimistic mark-processed**: Lens marks points `lens_processed=true` *before* reasoning starts to prevent duplicate batches. Double-processing is harmless; missed processing is not.
 
-**Ingestion writes are verified, not assumed**: the embed phase upserts with `wait=true`, reads each batch back from Qdrant, and counts expected/written/verified separately. Topic-node provenance comes only from verified chunks. Per-run progress is checkpointed under `KAE_CHECKPOINT_DIR` (default `.kae-checkpoints/`), and chunk IDs are deterministic per run/topic/index so retries replace rather than duplicate. Embedding responses are rejected if the count, indices, dimensions, finiteness or magnitude are wrong, and the engine refuses to write when its embedding dimensions differ from the collection's.
+**Ingestion writes are verified, not assumed**: the embed phase upserts with `wait=true`, reads each batch back from Qdrant, and counts expected/written/verified separately. Topic-node provenance comes only from verified chunks. Per-run progress is checkpointed under `KAE_CHECKPOINT_DIR` (default `.kae-checkpoints/`), and chunk IDs are deterministic per run/topic/index so retries replace rather than duplicate. Embedding responses are rejected if the count, indices, dimensions, finiteness or magnitude are wrong, and the engine refuses to write when its embedding dimensions differ from the collection's. New chunks record `embedding_model`/`embedding_dims`/`embedding_space`; old points have no producer model and `kae-analyzer audit` reports that as unknown.
 
 ## Tests
 

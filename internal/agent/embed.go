@@ -181,6 +181,7 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) *Embed
 
 	cp := e.loadEmbedCheckpoint(topic)
 	slug := slugify(topic)
+	manifest := e.embedder.Manifest()
 
 	for start := 0; start < len(chunks); start += embedBatchSize {
 		end := start + embedBatchSize
@@ -245,6 +246,9 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) *Embed
 				DomainConfidence: domain.Confidence,
 				RunID:            e.runID,
 				Vector:           vecs[k],
+				EmbeddingModel:   manifest.Model,
+				EmbeddingDims:    manifest.Dimensions,
+				EmbeddingSpace:   manifest.String(),
 			}
 		}
 		if err := e.qdrant.StoreChunks(points); err != nil {

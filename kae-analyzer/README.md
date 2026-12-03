@@ -14,6 +14,7 @@ Directly integrates with your `kae-qdrant` MCP server to query real concept grap
 - 📈 **Convergence analysis** - Track how seeds evolve
 - 📊 **Global stats** - Aggregate analysis across all runs
 - 📤 **Export** - JSON output for further processing
+- 🧾 **Audit** - Read-only collection inventory: counts, vector space, payload coverage, duplicates, recorded producer models
 
 ## Installation
 
@@ -193,6 +194,39 @@ Exports full analysis data for:
 - Custom visualization (feed to D3.js, Plotly)
 - TensorBoard preparation
 - Further statistical analysis
+
+### Read-Only Inventory Audit
+
+```bash
+# KAE collections (default)
+./kae-analyzer audit
+
+# Specific collections, larger sample, machine-readable
+./kae-analyzer audit --collections kae_chunks,kae_nodes --sample 2000 --json
+
+# Everything on the server
+./kae-analyzer audit --all --out inventory.md
+```
+
+The audit performs no writes, repairs or migrations. It reads collection
+configuration, an exact point count, and a bounded sample of points with payload
+and vectors, then reports:
+
+- point counts, vector size and distance, and whether they match KAE's expected
+  embedding space (`EMBEDDINGS_MODEL` / `EMBEDDINGS_DIM`, defaults
+  `openai/text-embedding-3-small` and 1536);
+- payload coverage (missing `text`, `source`, `run_id`), repeated
+  `source`+`text` pairs split into same-run and cross-run duplicates;
+- recorded producer models (`embedding_model` / `producer`) with an explicit
+  `unrecorded` count — it never infers a model from a collection name or a
+  vector size;
+- payload keys the auditor does not recognise, so new fields surface instead of
+  being ignored;
+- all-zero or missing vectors in the sample.
+
+Sampling is explicit: collections larger than `--sample` have unmeasured tails,
+and the report says so. A read-only inventory of the local deployment is
+committed at `Reports/qdrant_inventory_2026-12-03.md`.
 
 ## Architecture
 

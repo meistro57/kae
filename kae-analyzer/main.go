@@ -63,6 +63,7 @@ Examples:
 		convergenceCmd(),
 		exportCmd(),
 		statsCmd(),
+		auditCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {

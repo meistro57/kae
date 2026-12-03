@@ -143,6 +143,9 @@ backoff.
   errors are emitted with counts instead of discarded.
 - Progress is checkpointed per run/topic in `KAE_CHECKPOINT_DIR`
   (default `.kae-checkpoints/`), so a retry skips batches already verified.
+- New chunks record `embedding_model`, `embedding_dims` and `embedding_space`;
+  older points have no producer model and the read-only audit
+  (`kae-analyzer audit`) reports them as `unrecorded` instead of guessing.
 
 **Usage per cycle:**
 - Before R1 thinking → query Qdrant for semantically similar existing nodes and inject as context (current run only unless `--shared`)
