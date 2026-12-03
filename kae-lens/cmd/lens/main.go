@@ -23,13 +23,22 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// version is set at build time: -X main.version=v1.2.0.
+var version = "dev"
+
 func main() {
 	// ── Flags ──
 	configPath := flag.String("config", "config/lens.yaml", "path to lens config file")
 	noTUI := flag.Bool("no-tui", false, "disable TUI, log to stdout only")
 	once := flag.Bool("once", false, "process all unprocessed points once then exit (no daemon loop)")
 	reprocess := flag.Bool("reprocess", false, "clear all processed flags and re-scan everything (implies --once)")
+	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("lens %s\n", version)
+		return
+	}
 
 	// ── Logging setup ──
 	// If TUI is enabled, redirect logs to file so they don't interfere with display

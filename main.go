@@ -18,8 +18,12 @@ import (
 	"github.com/meistro57/kae/internal/ui"
 )
 
+// version is set at build time: -X main.version=v1.2.0.
+var version = "dev"
+
 func main() {
 	// ── Core flags ─────────────────────────────────────────────────────────────
+	showVersion := flag.Bool("version", false, "Print version and exit")
 	model := flag.String("model", "deepseek/deepseek-v4-pro",
 		`Primary reasoning model.  Accepts "provider:model" syntax:
   openrouter:deepseek/deepseek-v4-pro   (default)
@@ -108,6 +112,11 @@ func main() {
 		"Skip updating the persistent meta-graph after this run")
 
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("kae %s\n", version)
+		return
+	}
 
 	if *debug {
 		f, err := tea.LogToFile("debug.log", "kae")

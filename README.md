@@ -364,7 +364,25 @@ kae-analyzer search --query "pseudo-psychology"      # Search concepts
 kae-analyzer convergence --seed pseudopsychology     # Analyze convergence patterns
 kae-analyzer stats                                   # Overall statistics
 kae-analyzer export                                  # Export analysis to JSON
+
+# Read-only data quality work
+kae-analyzer audit --collections kae_chunks,kae_nodes,kae_meta_graph
+kae-analyzer repair-plan --collection kae_chunks --dump-originals /tmp/rollback
+
+# Retrieval check, then calibrate on one set and validate on another
+kae-analyzer retrieval-check --queries queries.json --collection kae_chunks
+kae-analyzer retrieval-calibrate \
+  --calibration testdata/retrieval/calibration.json \
+  --validation testdata/retrieval/validation.json
 ```
+
+The analyzer loads the nearest `.env` by walking up from the working directory,
+exactly like the engine, so retrieval checks work from the repository root or
+from `kae-analyzer/` without exporting secrets first. Explicit environment
+variables win over the file. Negative thresholds are model-specific and
+provisional (`--negative-threshold` or `RETRIEVAL_NEGATIVE_THRESHOLD`
+overrides); the report names the threshold's source and says whether it was
+validated.
 
 ---
 
@@ -740,8 +758,13 @@ What the engine does now:
   fallback.
 - **New vectors carry their manifest.** Each new chunk records
   `embedding_model`, `embedding_dims` and `embedding_space`
-  (`model:dimensions:distance:version`). Older points have no producer model,
-  which the audit reports as `unrecorded` rather than guessing.
+  (`model:dimensions:distance:version`). Nodes record the same manifest, and the
+  meta-graph copies it from the node vector it stores; meta-nodes also record
+  `origin: derived` and the `evidence_ids` they aggregate. Lens correction
+  chunks carry the manifest plus stable source/content/evidence identity. Older
+  points have no producer model, which the audit reports as `unrecorded` rather
+  than guessing, and a merge never fills a blank manifest on an unchanged
+  vector.
 
 Covered by failure-injection tests:
 
@@ -767,7 +790,8 @@ kae-analyzer/audit_test.go
 
 **Read-only inventory.** `kae-analyzer audit` inventories collections without
 writing: exact counts, sampled payload coverage, missing fields, repeated
-`source`+`text` pairs split into same-run and cross-run, recorded producers,
+passages keyed by stable `evidence_id` and split into same-run and cross-run,
+recorded producers,
 unknown payload keys, and vector size/distance against the expected space. The
 first run (before the 2026-12-03 reset to Gemini embeddings) is committed at
 `Reports/qdrant_inventory_2026-12-03.md`. It found KAE's collections at
@@ -783,20 +807,30 @@ given, refuses in-place repair when the collection dimension differs, and can
 export the affected points with a SHA-256 as rollback material. It never writes.
 `kae-analyzer retrieval-check` runs independent queries with positives,
 negatives and counterexamples, excludes self-matches, and states its confidence
-limits.
+limits. Failed queries stay in the denominators and are reported as execution
+failures; an empty or self-match-only negative is no evidence, not a pass.
+`kae-analyzer retrieval-calibrate` tunes a threshold on one set and evaluates it
+on another, refusing identical files.
 
 **Executed on 2026-12-03** across five seeded cycles (85 chunks from 33
 sources, 25 nodes, 25 meta concepts), all 3072-dim with
 `google/gemini-embedding-2` recorded on every chunk written after the manifest
-landed. `repair-plan` selected 0 points. `retrieval-check` hit 4/4 independent
-positives at rank 1 (MRR 1.00). On the small corpus 2 of 3 unrelated negatives
-scored below 0.50; on the larger corpus all three scored 0.52–0.565, so the
-separation margin narrowed from +0.262 to +0.220. That is the useful signal —
-absolute cosine is high even for unrelated text with this model, so a fixed
-negative threshold is not a reliable test on its own.
+landed. `repair-plan` selected 0 points. The later v1.2.0 check, run with no
+exported environment on the 109-chunk corpus, hit 4/4 independent positives at
+rank 1 (MRR 1.00) and passed 3/3 obvious negatives at 0.70; weakest positive
+0.785, strongest negative 0.565, margin +0.220.
+
+The calibration run shows why 0.70 is not a universal constant. On a set that
+includes near misses it chose 0.754; on the independent validation set it kept
+4/4 positives (MRR 0.65) and passed 5/5 negatives, but the weakest positive
+(0.734) still scored below the strongest negative (0.753). The classes overlap:
+a threshold screens obvious counterexamples but does not establish relevance for
+semantically related, unsupported questions.
 
 Reports: `Reports/qdrant_inventory_populated_2026-12-03.md`,
-`Reports/retrieval_check_2026-12-03.md`, queries in
+`Reports/retrieval_check_2026-12-03_after.md`,
+`Reports/retrieval_calibration_2026-12-03.md`,
+`Reports/provenance_and_manifest_audit_2026-12-03.md`, queries in
 `Reports/retrieval_queries_2026-12-03.json`. Applying a repair remains subject
 to measured need and approval; none was needed here.
 
@@ -841,11 +875,18 @@ Graph output distinguishes evidence from interpretation:
 - Inferred connections and anomaly/controversy nodes: `origin: derived`, citing
   the retrieved points the interpretation used.
 - Edges inherit the union of their endpoints' `evidence_ids`.
-- Lens findings carry `origin: derived` and their `source_point_ids`.
+- Meta-graph nodes: `origin: derived`, `evidence_ids` = the union of the nodes
+  they aggregate, and the embedding-space manifest of the stored vector. A merge
+  adds evidence but never fills a blank manifest on an unchanged vector.
+- Lens findings carry `origin: derived` and their `source_point_ids`; correction
+  chunks carry their own `source_id`, `content_hash`, `evidence_id`, locator,
+  `content_kind: generated_summary` and embedding manifest.
 
 Compatibility: points written before these fields existed are reported as
 `without evidence_id` / `without source_id` (34 in the current collection) and
-are **not rewritten**. No page or version is invented for them.
+are **not rewritten**. The same applies to 15 nodes and 27 meta-graph points
+without a recorded producer. The omissions are historical, not guessed at; no
+page, producer or version is invented for them.
 
 ---
 
@@ -861,4 +902,28 @@ make hooks    # install the pre-commit gofmt hook (once per clone)
 CI fails on `gofmt -l`, which is checked per module (`.`, `kae-lens`,
 `mcp`, `kae-analyzer`). Run `make hooks` once after cloning and the check
 runs before every commit instead of after every push.
+
+Analyzer regression tests live beside the code: `config_test.go` (`.env`
+walk-up and precedence), `retrieval_accounting_test.go` (failure denominators,
+empty and self-match results), `retrieval_threshold_test.go` (model precedence,
+deterministic calibration, independent sets) and `retrieval_space_test.go`
+(incompatible collection refused). Provenance tests are
+`internal/metagraph/metagraph_test.go` and
+`kae-lens/internal/lens/correction_provenance_test.go`.
+
+### Versioning
+
+Each binary has a `main.version` set at build time with
+`-X main.version=<tag>`. Local builds report `dev`; release builds report the
+git tag. All four binaries accept `--version` (`kae-analyzer` provides it via
+cobra):
+
+```bash
+kae --version
+lens --version
+kae_mcp --version
+kae-analyzer --version
+```
+
+Current release: **v1.2.0** (2026-12-03).
 

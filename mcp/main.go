@@ -17,6 +17,9 @@ import (
 
 // ── MCP protocol types ────────────────────────────────────────────────────────
 
+// version is set at build time: -X main.version=v1.2.0.
+var version = "dev"
+
 type JSONRPCRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      any             `json:"id"`
@@ -1044,7 +1047,7 @@ func handleRequest(req JSONRPCRequest) JSONRPCResponse {
 			Result: map[string]any{
 				"protocolVersion": "2025-11-05",
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "kae_qdrant_mcp", "version": "1.0.0"},
+				"serverInfo":      map[string]any{"name": "kae_qdrant_mcp", "version": version},
 			},
 		}
 
@@ -1340,6 +1343,13 @@ func errResponse(id any, code int, msg string) JSONRPCResponse {
 }
 
 func main() {
+	for _, arg := range os.Args[1:] {
+		if arg == "--version" || arg == "-version" {
+			fmt.Printf("kae_mcp %s\n", version)
+			return
+		}
+	}
+
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	encoder := json.NewEncoder(os.Stdout)

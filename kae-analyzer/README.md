@@ -31,6 +31,9 @@ go build -o kae-analyzer
 go install
 ```
 
+Local builds report `dev`. Release builds set `main.version` to the git tag and
+`kae-analyzer --version` prints it.
+
 ## Quick Start
 
 ```bash

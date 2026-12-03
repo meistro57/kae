@@ -36,14 +36,18 @@ type KAERun struct {
 	MaxWeight float64
 }
 
+// version is set at build time: -X main.version=v1.2.0.
+var version = "dev"
+
 func main() {
 	// Match the engine: load the nearest .env before any command reads
 	// EMBEDDINGS_* or provider keys. Explicit environment variables win.
 	loadEnvironment()
 
 	rootCmd := &cobra.Command{
-		Use:   "kae-analyzer",
-		Short: "Analyze Knowledge Archaeology Engine data in Qdrant",
+		Use:     "kae-analyzer",
+		Version: version,
+		Short:   "Analyze Knowledge Archaeology Engine data in Qdrant",
 		Long: `CLI tool for analyzing KAE concept graphs, anomalies, and convergence patterns.
 		
 Examples:

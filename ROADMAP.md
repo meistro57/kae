@@ -1864,6 +1864,79 @@ migration has been implemented. Chunks now record their `coverage`, so an audit
 can say what is abstract-only versus partial text, but the corpus itself has not
 changed.
 
+### 2026-12-03 — Analyzer retrieval and provenance hardening (v1.2.0)
+
+**Defects found in live testing.**
+
+1. `kae-analyzer retrieval-check` returned HTTP 401 unless the root `.env` had
+   been sourced and exported by hand. The engine loaded `.env`; the analyzer
+   did not.
+2. A failed search request skipped the positive/negative counters. A query that
+   never ran disappeared from the denominator, so the reported hit rate could
+   only rise. Empty results and self-match-only negatives passed silently.
+3. A single 0.50 negative threshold was applied to every embedding model, then
+   a provisional 0.70 for Gemini Embedding 2 was treated as if it were
+   validated everywhere.
+4. The live audit found 34 chunks without `source_id`/`evidence_id`, 15 nodes
+   without a producer, and all 27 meta-graph points without one.
+
+**Fixes.**
+
+- The analyzer now walks up from the working directory to the nearest `.env`,
+  matching the engine. Explicit environment variables always win; loaded values
+  are never printed. Incompatible collection spaces are refused before search.
+- Queries are counted by declared kind before execution, so execution failures
+  stay in the denominators and are reported separately from retrieval misses.
+  An empty result, or a negative whose only hits were self-matches, is recorded
+  as no evidence rather than a pass.
+- Thresholds are model-specific and provisional. `--negative-threshold` and
+  `RETRIEVAL_NEGATIVE_THRESHOLD` override the table. `retrieval-calibrate` tunes
+  on one query set, chooses the boundary at the middle of the observed gap, and
+  evaluates on a different set; it refuses identical files. Shipped calibration
+  and validation sets include counterexamples, related-but-unsupported
+  questions and near misses.
+- `MetaNodeRecord` now carries `origin`, `evidence_ids`, `embedding_model`,
+  `embedding_dims` and `embedding_space`. New meta-nodes copy the manifest of
+  the vector they store; merges add evidence but never fill a blank manifest on
+  an unchanged vector. Lens correction chunks now carry stable identity
+  (`source_id`, `content_hash`, `evidence_id`), a locator, content kind and the
+  embedding manifest.
+- Release builds now have a real `main.version` for all four binaries;
+  `kae`, `lens`, `mcp` and `kae-analyzer` accept `--version`.
+
+**Live results.** With no exported environment, retrieval-check hit 4/4
+positives at rank 1 and passed 3/3 obvious negatives at 0.70; weakest positive
+0.785, strongest negative 0.565, margin +0.220. Calibration chose 0.754. On the
+independent validation set it kept 4/4 positives (MRR 0.65) and passed 5/5
+negatives, but the weakest positive (0.734) still scored below the strongest
+negative (0.753): the classes overlap. A threshold screens obvious
+counterexamples; it does not establish relevance for near misses.
+
+The before and after audit is identical (109 chunks, 30 nodes, 27 meta points,
+all 3072-dim). The 34 chunks and 15 nodes are historical, written before the
+identity/manifest code was in the running binary; the 27 meta points were an
+active writer defect. No historical record was backfilled or guessed.
+
+**Receipt.**
+```
+kae-analyzer/config_test.go                       PASS (walk-up, precedence)
+kae-analyzer/retrieval_accounting_test.go         PASS (failures, empty, self-match)
+kae-analyzer/retrieval_threshold_test.go          PASS (precedence, determinism, sets)
+kae-analyzer/retrieval_space_test.go              PASS (incompatible space refused)
+internal/metagraph/metagraph_test.go              PASS (manifest, no invented producer)
+internal/store/embedding_manifest_test.go         PASS (meta manifest and evidence)
+kae-lens/internal/lens/correction_provenance_test.go PASS (identity, manifest)
+make ci                                           PASS
+Reports/retrieval_check_2026-12-03_after.md
+Reports/retrieval_calibration_2026-12-03.md
+Reports/provenance_and_manifest_audit_2026-12-03.md
+```
+
+**Scope limits.** Historical points keep their blank fields; a future repair
+must write provenance from the actual producer. The calibration result is one
+pair of small hand-written sets, not statistical evidence. The 0.70 default
+remains provisional for obvious negatives only.
+
 ### 2026-12-03 — Issue #12: source identity and graph provenance (v1.1.0)
 
 **Defect.** A chunk had a URL/title and a run-scoped point ID and nothing else.

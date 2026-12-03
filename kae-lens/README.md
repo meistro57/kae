@@ -110,6 +110,14 @@ For `anomaly` and `contradiction` findings, Lens runs a focused second LLM pass 
 
 The correction is stored in the `correction` field on the finding (Qdrant payload + event) and shown in the TUI trace panel when you expand a finding with `enter`.
 
+Corrections with text are also written back into `kae_chunks` as new passages.
+Each correction chunk carries `lens_correction: true`, `lens_processed: true`,
+stable `source_id`/`content_hash`/`evidence_id` identity derived from the
+correction text and its source point IDs, a locator, `content_kind:
+generated_summary`, and the embedding-space manifest
+(`embedding_model`/`embedding_dims`/`embedding_space`). It is excluded from
+re-processing and remains distinguishable from primary source text.
+
 ### Source Paper Links
 
 Every finding carries a `source_urls` map (`point_id → URL`) built from the HTTP(S) source URLs of the anchor and neighbor chunks that were in scope when the finding was made. This covers all the major ingestion backends (Semantic Scholar, OpenAlex, Wikipedia, CORE, arXiv, PubMed). Sources that only have a title (e.g. Google Books) are omitted.

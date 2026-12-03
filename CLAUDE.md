@@ -23,6 +23,10 @@ go build -o kae .                          # root
 cd kae-lens && go build -o lens ./cmd/lens # lens
 ```
 
+All four binaries have `main.version` (`dev` locally, the git tag in release
+builds via `-X main.version=...`) and accept `--version`. Current release is
+v1.2.0.
+
 ## Run
 
 ```bash

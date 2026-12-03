@@ -255,8 +255,15 @@ Vector: 3072-dim, Cosine. IDs: hash-based uint64 from label.
 | `is_attractor` | bool | True when occurrence_count >= 3 |
 | `occurrence_count` | int | Distinct runs this concept appeared in |
 | `run_occurrences` | string | JSON array of {run_id, cycle, weight, anomaly} |
+| `origin` | string | `derived` for meta-graph aggregates (new writes only) |
+| `evidence_ids` | []string | Union of the source nodes' evidence point IDs (new writes only) |
+| `embedding_model` / `embedding_dims` / `embedding_space` | | Manifest of the stored vector (new writes only; blank on historical points) |
 
 Vector: 3072-dim, Cosine. IDs: hash-based uint64 from concept name.
+
+Historical meta-graph points have no `origin`, `evidence_ids` or manifest. The
+writer records them from v1.2.0 onward; a merge does not backfill an existing
+vector's manifest because that vector was not re-embedded.
 
 #### `kae_lens_findings`
 
@@ -506,6 +513,11 @@ domains          json
 is_attractor     bool
 occurrence_count int
 run_occurrences  json
+origin           string   -- nullable; historical rows have none
+evidence_ids     json     -- nullable; historical rows have none
+embedding_model  string   -- nullable; historical rows have none
+embedding_dims   int      -- nullable
+embedding_space  string   -- nullable
 synced_at        timestamp
 ```
 

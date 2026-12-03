@@ -144,8 +144,9 @@ backoff.
 - Progress is checkpointed per run/topic in `KAE_CHECKPOINT_DIR`
   (default `.kae-checkpoints/`), so a retry skips batches already verified.
 - New chunks record `embedding_model`, `embedding_dims` and `embedding_space`;
-  older points have no producer model and the read-only audit
-  (`kae-analyzer audit`) reports them as `unrecorded` instead of guessing.
+  nodes record the same manifest. Older points have no producer model and the
+  read-only audit (`kae-analyzer audit`) reports them as `unrecorded` instead of
+  guessing.
 - Chunks also carry stable provenance: `source_id`, `source_native_id`,
   `source_version`, `content_hash`, `evidence_id`, a `chunk i/n` locator,
   coverage/content-kind/rights, and extractor/chunker revisions. Point IDs stay
@@ -153,6 +154,13 @@ backoff.
 - Nodes record `origin` (`primary` or `derived`) and the `evidence_ids` they
   cite; edges inherit their endpoints' evidence. Lens findings are marked
   `origin: derived`.
+- Meta-graph nodes are `origin: derived`, record the union of their source
+  nodes' `evidence_ids`, and copy the embedding manifest from the node vector
+  they store. A later merge adds evidence but never fills a blank manifest on a
+  vector it did not rewrite.
+- Lens correction chunks are written with `lens_correction`/`lens_processed`,
+  stable `source_id`/`content_hash`/`evidence_id`, locator and content kind, and
+  the embedding manifest. They are never re-processed by the watcher.
 
 **Usage per cycle:**
 - Before R1 thinking → query Qdrant for semantically similar existing nodes and inject as context (current run only unless `--shared`)
