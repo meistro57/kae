@@ -1857,6 +1857,13 @@ Entries here record completed work that changed behaviour, with the receipt
 that lets anyone re-check it. Not a changelog of every commit — only changes
 that alter what the engine does or what its output means.
 
+**Open work (2026-12-03).** Issue #10 — separating scientific discovery from
+full-text evidence ingestion and integrating FIELDWORK — is deferred by
+decision. No FIELDWORK retrieval interface, full-text fixture or coverage
+migration has been implemented. Chunks now record their `coverage`, so an audit
+can say what is abstract-only versus partial text, but the corpus itself has not
+changed.
+
 ### 2026-12-03 — Issue #12: source identity and graph provenance (v1.1.0)
 
 **Defect.** A chunk had a URL/title and a run-scoped point ID and nothing else.
