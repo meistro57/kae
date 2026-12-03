@@ -810,6 +810,15 @@ type MetaNodeRecord struct {
 	IsAttractor     bool
 	OccurrenceCount int
 	Vector          []float32
+	// Provenance (issue #12/#13). A meta-node is an aggregate derived from
+	// primary nodes, so it records the evidence it was built from and the
+	// embedding-space manifest of the vector it stores. Historical meta-nodes
+	// have neither; an empty value stays absent rather than being guessed.
+	Origin         string
+	EvidenceIDs    []string
+	EmbeddingModel string
+	EmbeddingDims  int
+	EmbeddingSpace string
 }
 
 // ── Meta-graph methods ────────────────────────────────────────────────────────
@@ -847,6 +856,22 @@ func (c *Client) UpsertMetaNode(mn *MetaNodeRecord) error {
 			"occurrence_count": mn.OccurrenceCount,
 			"run_occurrences":  string(occJSON),
 		},
+	}
+	payload := point["payload"].(map[string]any)
+	if mn.Origin != "" {
+		payload["origin"] = mn.Origin
+	}
+	if len(mn.EvidenceIDs) > 0 {
+		payload["evidence_ids"] = mn.EvidenceIDs
+	}
+	if mn.EmbeddingModel != "" {
+		payload["embedding_model"] = mn.EmbeddingModel
+	}
+	if mn.EmbeddingDims > 0 {
+		payload["embedding_dims"] = mn.EmbeddingDims
+	}
+	if mn.EmbeddingSpace != "" {
+		payload["embedding_space"] = mn.EmbeddingSpace
 	}
 	return c.upsertPoints(CollectionMetaGraph, []map[string]any{point})
 }
@@ -968,15 +993,21 @@ func (c *Client) ScrollRunNodes(runID string) ([]*NodeRecord, error) {
 	for _, p := range result.Result.Points {
 		sources := strSliceVal(p.Payload, "sources")
 		nodes = append(nodes, &NodeRecord{
-			ID:      fmt.Sprintf("%v", p.ID),
-			Label:   strVal(p.Payload, "label"),
-			Domain:  strVal(p.Payload, "domain"),
-			RunID:   strVal(p.Payload, "run_id"),
-			Weight:  floatVal(p.Payload, "weight"),
-			Anomaly: boolVal(p.Payload, "anomaly"),
-			Sources: sources,
-			Cycle:   intVal(p.Payload, "cycle"),
-			Vector:  p.Vector,
+			ID:               fmt.Sprintf("%v", p.ID),
+			Label:            strVal(p.Payload, "label"),
+			Domain:           strVal(p.Payload, "domain"),
+			RunID:            strVal(p.Payload, "run_id"),
+			Weight:           floatVal(p.Payload, "weight"),
+			Anomaly:          boolVal(p.Payload, "anomaly"),
+			Sources:          sources,
+			DomainConfidence: floatVal(p.Payload, "domain_confidence"),
+			Cycle:            intVal(p.Payload, "cycle"),
+			Vector:           p.Vector,
+			Origin:           strVal(p.Payload, "origin"),
+			EvidenceIDs:      strSliceVal(p.Payload, "evidence_ids"),
+			EmbeddingModel:   strVal(p.Payload, "embedding_model"),
+			EmbeddingDims:    intVal(p.Payload, "embedding_dims"),
+			EmbeddingSpace:   strVal(p.Payload, "embedding_space"),
 		})
 	}
 	return nodes, nil
@@ -1017,6 +1048,11 @@ func metaNodeFromPayload(id string, payload map[string]any) *MetaNodeRecord {
 		Domains:         strSliceVal(payload, "domains"),
 		IsAttractor:     boolVal(payload, "is_attractor"),
 		OccurrenceCount: intVal(payload, "occurrence_count"),
+		Origin:          strVal(payload, "origin"),
+		EvidenceIDs:     strSliceVal(payload, "evidence_ids"),
+		EmbeddingModel:  strVal(payload, "embedding_model"),
+		EmbeddingDims:   intVal(payload, "embedding_dims"),
+		EmbeddingSpace:  strVal(payload, "embedding_space"),
 	}
 
 	if raw, ok := payload["run_occurrences"]; ok {

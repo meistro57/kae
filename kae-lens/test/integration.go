@@ -108,12 +108,13 @@ func main() {
 		fmt.Println("⚠️  OPENROUTER_API_KEY not set - skipping LLM test")
 	} else {
 		llmClient := llm.New(llm.Config{
-			OpenRouterBaseURL: cfg.LLM.OpenRouterBaseURL,
-			OpenRouterAPIKey:  openrouterKey,
-			OpenAIAPIKey:      openaiKey,
-			ReasoningModel:    cfg.LLM.ReasoningModel,
-			FastModel:         cfg.LLM.FastModel,
-			EmbeddingModel:    cfg.Embedding.Model,
+			OpenRouterBaseURL:   cfg.LLM.OpenRouterBaseURL,
+			OpenRouterAPIKey:    openrouterKey,
+			OpenAIAPIKey:        openaiKey,
+			ReasoningModel:      cfg.LLM.ReasoningModel,
+			FastModel:           cfg.LLM.FastModel,
+			EmbeddingModel:      cfg.Embedding.Model,
+			EmbeddingDimensions: cfg.Embedding.Dimensions,
 		})
 
 		// Test fast chat (cheap test)

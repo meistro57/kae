@@ -116,3 +116,92 @@ func firstPayload(t *testing.T, upsert map[string]any) map[string]any {
 	}
 	return payload
 }
+
+// Live auditing found every kae_meta_graph point had no recorded embedding
+// producer. kae_chunks and kae_nodes already carried manifests; the meta-graph
+// writer simply never wrote one. This binds the writer to the manifest and the
+// evidence it aggregates.
+func TestUpsertMetaNodePersistsManifestAndEvidence(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		_, _ = w.Write([]byte(`{"result":{"status":"completed"}}`))
+	}))
+	defer srv.Close()
+
+	err := NewClient(srv.URL).UpsertMetaNode(&MetaNodeRecord{
+		Concept:         "Stoicism",
+		Vector:          unitVector(VectorDim),
+		Origin:          "derived",
+		EvidenceIDs:     []string{"ev_1", "ev_2"},
+		EmbeddingModel:  "google/gemini-embedding-2",
+		EmbeddingDims:   VectorDim,
+		EmbeddingSpace:  "google/gemini-embedding-2:1536:Cosine:v1",
+		OccurrenceCount: 1,
+	})
+	if err != nil {
+		t.Fatalf("UpsertMetaNode: %v", err)
+	}
+
+	payload := firstPayload(t, got)
+	if payload["embedding_model"] != "google/gemini-embedding-2" {
+		t.Fatalf("embedding_model = %v", payload["embedding_model"])
+	}
+	if dims, _ := payload["embedding_dims"].(float64); int(dims) != VectorDim {
+		t.Fatalf("embedding_dims = %v", payload["embedding_dims"])
+	}
+	if payload["embedding_space"] != "google/gemini-embedding-2:1536:Cosine:v1" {
+		t.Fatalf("embedding_space = %v", payload["embedding_space"])
+	}
+	if payload["origin"] != "derived" {
+		t.Fatalf("origin = %v", payload["origin"])
+	}
+	ids, _ := payload["evidence_ids"].([]any)
+	if len(ids) != 2 {
+		t.Fatalf("evidence_ids = %v", payload["evidence_ids"])
+	}
+}
+
+// An unknown meta manifest stays absent; historical records must not acquire a
+// producer they never had.
+func TestUpsertMetaNodeOmitsUnknownManifest(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		_, _ = w.Write([]byte(`{"result":{"status":"completed"}}`))
+	}))
+	defer srv.Close()
+
+	if err := NewClient(srv.URL).UpsertMetaNode(&MetaNodeRecord{
+		Concept: "old",
+		Vector:  unitVector(VectorDim),
+	}); err != nil {
+		t.Fatalf("UpsertMetaNode: %v", err)
+	}
+
+	payload := firstPayload(t, got)
+	for _, key := range []string{"embedding_model", "embedding_dims", "embedding_space", "origin", "evidence_ids"} {
+		if _, ok := payload[key]; ok {
+			t.Fatalf("%s must be absent when unknown, got %v", key, payload[key])
+		}
+	}
+}
+
+func TestMetaNodeFromPayloadReadsManifestAndEvidence(t *testing.T) {
+	mn := metaNodeFromPayload("1", map[string]any{
+		"concept":         "c",
+		"origin":          "derived",
+		"evidence_ids":    []any{"ev_1"},
+		"embedding_model": "m",
+		"embedding_dims":  float64(VectorDim),
+		"embedding_space": "m:%d:Cosine:v1",
+	})
+	if mn.EmbeddingModel != "m" || mn.EmbeddingDims != VectorDim || mn.EmbeddingSpace == "" {
+		t.Fatalf("manifest dropped: %+v", mn)
+	}
+	if len(mn.EvidenceIDs) != 1 || mn.Origin != "derived" {
+		t.Fatalf("provenance dropped: %+v", mn)
+	}
+}

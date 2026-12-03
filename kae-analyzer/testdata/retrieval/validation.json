@@ -1,0 +1,24 @@
+{
+  "about": "Independent validation set for a threshold chosen on calibration.json. These queries must not be used for tuning.",
+  "queries": [
+    {"query": "What arguments did Roman Stoics make about living according to nature?",
+     "expected_sources": ["en.wikipedia.org/wiki/Stoicism"], "kind": "positive"},
+    {"query": "How was alchemy practised in medieval Europe?",
+     "expected_sources": ["en.wikipedia.org/wiki/Alchemy"], "kind": "positive"},
+    {"query": "How do complex adaptive systems produce emergence?",
+     "expected_sources": ["10.1371/journal.pcbi.1008289"], "kind": "positive"},
+    {"query": "What did ancient Greek philosophers say about environmental ethics?",
+     "expected_sources": ["10.25159/2413-3086/1954"], "kind": "positive"},
+
+    {"query": "How do I set up a Kubernetes ingress controller?", "kind": "negative",
+     "note": "obvious counterexample"},
+    {"query": "What is the capital of Australia?", "kind": "negative",
+     "note": "obvious counterexample"},
+    {"query": "What did Roman Stoics think about modern artificial intelligence?", "kind": "negative",
+     "note": "semantically related but unsupported: Stoicism exists in the corpus, AI ethics does not"},
+    {"query": "How does medieval alchemy relate to quantum chromodynamics?", "kind": "negative",
+     "note": "near miss: alchemy exists in the corpus, quantum chromodynamics does not"},
+    {"query": "Which stock options strategy maximises short-term yield?", "kind": "negative",
+     "note": "counterexample from a domain the corpus never covers"}
+  ]
+}

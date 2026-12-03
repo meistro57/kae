@@ -259,7 +259,11 @@ counts as approximate.
 ### Retrieval Checks
 
 ```bash
+# Works from the repository root or kae-analyzer/ — the nearest .env is loaded
 ./kae-analyzer retrieval-check --queries queries.json --collection kae_chunks
+
+# Or without putting secrets on the command line
+cd kae-analyzer && go run . retrieval-check --queries queries.json
 ```
 
 ```json
@@ -269,16 +273,55 @@ counts as approximate.
 ]}
 ```
 
+Configuration follows the engine: the analyzer walks up from the working
+directory to the nearest `.env` and applies only variables that are not already
+set. An explicitly exported variable always wins, and loaded values are never
+logged. This removes the old requirement to source the root `.env` by hand
+before a retrieval run.
+
 Each query is embedded in the configured space and searched. Positives report
 the rank of the first expected source; negatives report whether the best score
-stays below `--negative-threshold`. Passages whose stored text is identical to
+stays below the negative threshold. Passages whose stored text is identical to
 the query are excluded as self-matches — they prove storage, not retrieval.
+
+Accounting is explicit:
+
+- queries that fail to execute stay in the positive/negative denominators and
+  are reported as **execution failures**, separately from retrieval misses;
+- an empty result, or a negative whose only hits were self-matches, is recorded
+  as **no evidence** rather than silently passing;
+- hit-rate, MRR and negative pass-rate are computed over all declared queries,
+  not only the ones that ran.
+
+The negative threshold is model-specific. `google/gemini-embedding-2` has a
+provisional value of `0.70`, chosen from a +0.220 observed gap on one small
+corpus. It is not a universal constant. Override it with
+`--negative-threshold`, or set `RETRIEVAL_NEGATIVE_THRESHOLD`. The report names
+the threshold's source and says whether it was validated.
 
 The report states its limits: a hand-written query set, hit-rate/MRR for those
 queries only, and a threshold that is a chosen bound rather than ground truth.
 It also reports the separation margin (weakest positive top score minus
 strongest negative), which is more portable across models than an absolute
 threshold. It refuses to run on an empty collection.
+
+### Retrieval Threshold Calibration
+
+Do not tune and evaluate on the same examples. The analyzer ships a calibration
+set and an independent validation set, both including obvious counterexamples,
+semantically related but unsupported questions and near misses:
+
+```bash
+./kae-analyzer retrieval-calibrate \
+  --calibration testdata/retrieval/calibration.json \
+  --validation testdata/retrieval/validation.json
+```
+
+The command measures scores on the calibration set, chooses a threshold that
+keeps positives above it and negatives below it, then reports the result on the
+validation set. It refuses to run when both paths point at the same file. The
+output states that one calibration/validation pair is evidence for this corpus
+and model only; changing the embedding model requires recalibration.
 
 ## Architecture
 

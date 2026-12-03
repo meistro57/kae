@@ -37,6 +37,10 @@ type KAERun struct {
 }
 
 func main() {
+	// Match the engine: load the nearest .env before any command reads
+	// EMBEDDINGS_* or provider keys. Explicit environment variables win.
+	loadEnvironment()
+
 	rootCmd := &cobra.Command{
 		Use:   "kae-analyzer",
 		Short: "Analyze Knowledge Archaeology Engine data in Qdrant",
@@ -66,6 +70,7 @@ Examples:
 		auditCmd(),
 		repairPlanCmd(),
 		retrievalCheckCmd(),
+		retrievalCalibrateCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {

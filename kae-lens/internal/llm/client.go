@@ -9,11 +9,12 @@ import (
 
 // Client wraps the OpenAI-compatible client pointed at OpenRouter.
 type Client struct {
-	inner           *openai.Client
-	embeddingClient *openai.Client
-	reasoningModel  string
-	fastModel       string
-	embeddingModel  string
+	inner               *openai.Client
+	embeddingClient     *openai.Client
+	reasoningModel      string
+	fastModel           string
+	embeddingModel      string
+	embeddingDimensions int
 }
 
 // Config holds LLM + embedding configuration.
@@ -24,6 +25,9 @@ type Config struct {
 	FastModel         string
 	OpenAIAPIKey      string
 	EmbeddingModel    string
+	// EmbeddingDimensions is the expected vector size. It is recorded with
+	// every correction chunk so the vector carries its own manifest.
+	EmbeddingDimensions int
 }
 
 // New creates a new LLM client.
@@ -43,13 +47,20 @@ func New(cfg Config) *Client {
 	}
 
 	return &Client{
-		inner:           orClient,
-		embeddingClient: embeddingClient,
-		reasoningModel:  cfg.ReasoningModel,
-		fastModel:       cfg.FastModel,
-		embeddingModel:  cfg.EmbeddingModel,
+		inner:               orClient,
+		embeddingClient:     embeddingClient,
+		reasoningModel:      cfg.ReasoningModel,
+		fastModel:           cfg.FastModel,
+		embeddingModel:      cfg.EmbeddingModel,
+		embeddingDimensions: cfg.EmbeddingDimensions,
 	}
 }
+
+// EmbeddingModel reports the model used for embeddings, for provenance.
+func (c *Client) EmbeddingModel() string { return c.embeddingModel }
+
+// EmbeddingDimensions reports the configured vector size. Zero means unknown.
+func (c *Client) EmbeddingDimensions() int { return c.embeddingDimensions }
 
 // ChatResponse is the result of a chat completion call.
 type ChatResponse struct {

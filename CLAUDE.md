@@ -95,18 +95,29 @@ cd kae-analyzer && go run . repair-plan --collection kae_chunks --dump-originals
 
 # Retrieval check with independent positives and negatives (needs data)
 cd kae-analyzer && go run . retrieval-check --collection kae_chunks --queries queries.json
+
+# Tune on one set, evaluate on another; refuses identical files
+cd kae-analyzer && go run . retrieval-calibrate \
+  --calibration testdata/retrieval/calibration.json \
+  --validation testdata/retrieval/validation.json
 ```
+
+The analyzer loads the nearest `.env` by walking up from the working directory,
+matching the engine. Explicit environment variables win and loaded values are
+never printed. Negative thresholds are model-specific and provisional
+(`RETRIEVAL_NEGATIVE_THRESHOLD` overrides); the shipped 0.70 for Gemini
+Embedding 2 came from a small calibration set and is not a universal constant.
 
 ## Key invariants
 
 **Always use `qdrantclient.PointIDStr(id)` — never `id.GetUuid()` — when extracting IDs from Qdrant points.**  
 `kae_chunks` uses uint64 numeric IDs; `GetUuid()` returns `""` for them, which breaks source citation in synthesis and correction prompts.
 
-**Correction chunks** written back to `kae_chunks` carry `lens_correction: true` and `lens_processed: true`. They are permanently excluded from re-processing — `ClearProcessedFlags` skips them.
+**Correction chunks** written back to `kae_chunks` carry `lens_correction: true` and `lens_processed: true`. They are permanently excluded from re-processing — `ClearProcessedFlags` skips them. They also carry stable `source_id`/`content_hash`/`evidence_id` identity and the embedding-space manifest, like engine-written chunks; do not add a correction path that omits them.
 
 **Chunk identity has two layers.** `chunk_id`/`point_id` are run occurrences; `source_id`, `content_hash` and `evidence_id` are stable across runs (`internal/ingestion/identity.go`). Never deduplicate by deleting run history: the audit measures repeats by `evidence_id` instead.
 
-**Graph output distinguishes evidence from interpretation.** Ingested nodes are `origin=primary` with `evidence_ids`; inferred/anomaly nodes are `derived` and cite the retrieved points; edges inherit their endpoints' evidence. Lens findings are `derived`.
+**Graph output distinguishes evidence from interpretation.** Ingested nodes are `origin=primary` with `evidence_ids`; inferred/anomaly nodes are `derived` and cite the retrieved points; edges inherit their endpoints' evidence. Lens findings are `derived`. Meta-graph nodes are `derived`, record the evidence IDs of the nodes they aggregate, and record the embedding-space manifest of the vector they store. A merge never fills a blank manifest on an existing vector: that vector was not rewritten, so its producer would be invented.
 
 **Runs stop on `PhaseStable`, never on a cycle counter.** `Snapshot.Cycles`
 increments at the start of a cycle, so treating `cycles >= max` as completion kills

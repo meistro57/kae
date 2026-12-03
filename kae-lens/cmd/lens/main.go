@@ -98,12 +98,13 @@ func main() {
 
 	// ── LLM client ──
 	llmClient := llm.New(llm.Config{
-		OpenRouterAPIKey:  cfg.LLM.OpenRouterAPIKey,
-		OpenRouterBaseURL: cfg.LLM.OpenRouterBaseURL,
-		ReasoningModel:    cfg.LLM.ReasoningModel,
-		FastModel:         cfg.LLM.FastModel,
-		OpenAIAPIKey:      cfg.Embedding.OpenAIAPIKey,
-		EmbeddingModel:    cfg.Embedding.Model,
+		OpenRouterAPIKey:    cfg.LLM.OpenRouterAPIKey,
+		OpenRouterBaseURL:   cfg.LLM.OpenRouterBaseURL,
+		ReasoningModel:      cfg.LLM.ReasoningModel,
+		FastModel:           cfg.LLM.FastModel,
+		OpenAIAPIKey:        cfg.Embedding.OpenAIAPIKey,
+		EmbeddingModel:      cfg.Embedding.Model,
+		EmbeddingDimensions: cfg.Embedding.Dimensions,
 	})
 
 	// ── Internal event bus ──

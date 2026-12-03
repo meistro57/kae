@@ -53,6 +53,11 @@ func MergeRun(qdrant *store.Client, runID string, attractorMinRuns int) (merged,
 			existing.AvgAnomaly = prevSum / float64(existing.OccurrenceCount)
 			existing.Domains = mergeDomains(existing.Domains, node.Domain)
 			existing.IsAttractor = existing.OccurrenceCount >= attractorMinRuns
+			// Add the evidence recorded for this occurrence. The existing
+			// vector is not replaced, so its manifest is left exactly as
+			// stored: filling a blank manifest here would invent a producer
+			// for a vector this merge did not create.
+			existing.EvidenceIDs = mergeStrings(existing.EvidenceIDs, node.EvidenceIDs)
 			if err := qdrant.UpsertMetaNode(existing); err != nil {
 				return merged, created, err
 			}
@@ -73,6 +78,14 @@ func MergeRun(qdrant *store.Client, runID string, attractorMinRuns int) (merged,
 				IsAttractor:     false,
 				OccurrenceCount: 1,
 				Vector:          node.Vector,
+				// The stored vector is the node vector, so its manifest is
+				// the node's manifest. Evidence is what the primary node
+				// cites; the meta-node itself is a derived aggregate.
+				Origin:         "derived",
+				EvidenceIDs:    node.EvidenceIDs,
+				EmbeddingModel: node.EmbeddingModel,
+				EmbeddingDims:  node.EmbeddingDims,
+				EmbeddingSpace: node.EmbeddingSpace,
 			}
 			if err := qdrant.UpsertMetaNode(mn); err != nil {
 				return merged, created, err
@@ -234,6 +247,10 @@ type DomainMoat struct {
 
 func mergeDomains(existing []string, newDomain string) []string {
 	return uniqueStrings(append(existing, newDomain))
+}
+
+func mergeStrings(existing, extra []string) []string {
+	return uniqueStrings(append(append([]string{}, existing...), extra...))
 }
 
 func uniqueStrings(ss []string) []string {

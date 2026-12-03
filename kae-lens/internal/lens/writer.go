@@ -158,45 +158,10 @@ func (w *Writer) WriteCorrectionChunks(ctx context.Context, findings []*collecti
 	points := make([]*qdrant.PointStruct, len(corrected))
 	for i, f := range corrected {
 		pointID := uuid.New().String()
-
-		// Use first domain as topic; fall back to finding type
-		topic := string(f.Type)
-		if len(f.Domains) > 0 {
-			topic = f.Domains[0]
-		}
-
-		// Serialize source IDs for the payload
-		sourceIDValues := make([]*qdrant.Value, len(f.SourcePointIDs))
-		for j, id := range f.SourcePointIDs {
-			sourceIDValues[j] = qdrant.NewValueString(id)
-		}
-
 		points[i] = &qdrant.PointStruct{
 			Id:      qdrant.NewID(pointID),
 			Vectors: qdrant.NewVectors(vectors[i]...),
-			Payload: map[string]*qdrant.Value{
-				// kae_chunks schema fields so KAE's search phase picks this up
-				"source": qdrant.NewValueString("lens_correction"),
-				"text":   qdrant.NewValueString(f.Correction),
-				// run_topic is the EXPLORATION label, not a content classification.
-				// Writing it as "topic" let the neighbor decoder's domain -> semantic_domain
-				// -> topic fallback read a correction's domain back as the run topic, which is
-				// the contamination 7d1b9f9 fixed for kae_chunks (issue #7).
-				correctionRunTopicKey: qdrant.NewValueString(topic),
-				// semantic_domain stays unset here: a generated correction has no measured
-				// content domain. An empty domain is honest; the run topic is not.
-				"run_id": qdrant.NewValueString("lens_" + f.BatchID),
-				// Correction metadata
-				"lens_processed":        qdrant.NewValueBool(true), // skip re-processing
-				"lens_correction":       qdrant.NewValueBool(true), // identifiable
-				"correction_for_type":   qdrant.NewValueString(string(f.Type)),
-				"correction_confidence": qdrant.NewValueDouble(f.Confidence),
-				"correction_source_ids": {
-					Kind: &qdrant.Value_ListValue{
-						ListValue: &qdrant.ListValue{Values: sourceIDValues},
-					},
-				},
-			},
+			Payload: correctionChunkPayload(f, pointID, w.llm.EmbeddingModel(), len(vectors[i])),
 		}
 	}
 
@@ -206,4 +171,70 @@ func (w *Writer) WriteCorrectionChunks(ctx context.Context, findings []*collecti
 
 	log.Printf("[writer] wrote %d correction chunks back to %q", len(points), w.knowledgeCollection)
 	return nil
+}
+
+// correctionChunkPayload builds the kae_chunks payload for a generated
+// correction. It carries the same provenance the engine writes: a stable
+// source/content/evidence identity, the locator, and the embedding-space
+// manifest. Without these a correction is indistinguishable from an
+// unidentifiable historical chunk, and the audit has to report it as unknown.
+func correctionChunkPayload(f *collections.LensFinding, chunkID, model string, dimensions int) map[string]*qdrant.Value {
+	// Use first domain as topic; fall back to finding type
+	topic := string(f.Type)
+	if len(f.Domains) > 0 {
+		topic = f.Domains[0]
+	}
+
+	sourceIDValues := make([]*qdrant.Value, len(f.SourcePointIDs))
+	for j, id := range f.SourcePointIDs {
+		sourceIDValues[j] = qdrant.NewValueString(id)
+	}
+
+	sourceID, contentHash, evidenceID := correctionIdentity(f.Correction, f.SourcePointIDs)
+
+	payload := map[string]*qdrant.Value{
+		// kae_chunks schema fields so KAE's search phase picks this up
+		"source": qdrant.NewValueString("lens_correction"),
+		"text":   qdrant.NewValueString(f.Correction),
+		// run_topic is the EXPLORATION label, not a content classification.
+		// Writing it as "topic" let the neighbor decoder's domain -> semantic_domain
+		// -> topic fallback read a correction's domain back as the run topic, which is
+		// the contamination 7d1b9f9 fixed for kae_chunks (issue #7).
+		correctionRunTopicKey: qdrant.NewValueString(topic),
+		// semantic_domain stays unset here: a generated correction has no measured
+		// content domain. An empty domain is honest; the run topic is not.
+		"run_id": qdrant.NewValueString("lens_" + f.BatchID),
+
+		// Stable evidence identity, matching the engine's chunk contract.
+		"chunk_id":     qdrant.NewValueString(chunkID),
+		"source_id":    qdrant.NewValueString(sourceID),
+		"content_hash": qdrant.NewValueString(contentHash),
+		"evidence_id":  qdrant.NewValueString(evidenceID),
+		"chunk_index":  qdrant.NewValueInt(0),
+		"chunk_count":  qdrant.NewValueInt(1),
+		"locator":      qdrant.NewValueString("correction 1/1"),
+		"coverage":     qdrant.NewValueString("unknown"),
+		"content_kind": qdrant.NewValueString("generated_summary"),
+		"extractor":    qdrant.NewValueString(correctionExtractor),
+		"chunker":      qdrant.NewValueString(correctionExtractor),
+
+		// Correction metadata
+		"lens_processed":        qdrant.NewValueBool(true), // skip re-processing
+		"lens_correction":       qdrant.NewValueBool(true), // identifiable
+		"correction_for_type":   qdrant.NewValueString(string(f.Type)),
+		"correction_confidence": qdrant.NewValueDouble(f.Confidence),
+		"correction_source_ids": {
+			Kind: &qdrant.Value_ListValue{
+				ListValue: &qdrant.ListValue{Values: sourceIDValues},
+			},
+		},
+	}
+
+	// Record the manifest only when the producer is known.
+	if space := correctionSpace(model, dimensions); space != "" {
+		payload["embedding_model"] = qdrant.NewValueString(model)
+		payload["embedding_dims"] = qdrant.NewValueInt(int64(dimensions))
+		payload["embedding_space"] = qdrant.NewValueString(space)
+	}
+	return payload
 }
