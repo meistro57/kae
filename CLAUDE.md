@@ -49,9 +49,13 @@ Config lives at `kae-lens/config/lens.yaml`.
 
 ### Collections
 
+Vector space: `google/gemini-embedding-2`, 3072 dims, Cosine (`store.VectorDim`,
+override with `EMBEDDINGS_DIM`). Collections were reset onto this space on
+2026-12-03; a collection with another size is refused.
+
 | Collection | ID type | Purpose |
 |---|---|---|
-| `kae_chunks` | uint64 numeric | Knowledge base — KAE writes, Lens reads. Payload: `text`, `source`, `run_topic`, `semantic_domain`, `domain_confidence`, `run_id` |
+| `kae_chunks` | uint64 numeric | Knowledge base — KAE writes, Lens reads. Payload: `text`, `source`, `run_topic`, `semantic_domain`, `domain_confidence`, `run_id`, `embedding_model`, `embedding_dims`, `embedding_space` |
 | `kae_nodes` | uint64 numeric | Per-run concept nodes with weights and anomaly flags |
 | `kae_meta_graph` | uint64 numeric | Persistent cross-run concept graph (Tier 2) |
 | `kae_lens_findings` | UUID | Lens output findings |

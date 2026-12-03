@@ -94,8 +94,8 @@ Uses LLM streaming with a structured-extraction prompt. Falls back to URL-patter
 
 ```
 Input:  []string chunks
-Output: [][]float32 (1536-dim vectors, input order)
-Provider: OpenAI-compatible endpoint, default OpenRouter → openai/text-embedding-3-small
+Output: [][]float32 (3072-dim vectors, input order)
+Provider: OpenAI-compatible endpoint, default OpenRouter → google/gemini-embedding-2
 Struct: (naked []float32 — no wrapper)
 Function: Embedder.EmbedBatch(texts)
 ```
@@ -207,7 +207,7 @@ The Lens Synthesizer and Reasoner are **pipeline-stage work** (stays in Go or a 
 | `embedding_dims` | int | Vector size recorded with the vector |
 | `embedding_space` | string | Compact identity: `model:dimensions:distance:version` |
 
-Vector: 1536-dim, Cosine distance (verified on startup; a mismatch is refused). IDs: uint64 FNV-1a hash of the deterministic chunk ID string (`<run_id>_<slug(topic)>_<index>`).
+Vector: 3072-dim, Cosine distance (verified on startup; a mismatch is refused). IDs: uint64 FNV-1a hash of the deterministic chunk ID string (`<run_id>_<slug(topic)>_<index>`).
 
 Filters in use: `lens_processed != true` (Lens watcher); `lens_correction != true` (ClearProcessedFlags skips these).
 
@@ -223,7 +223,7 @@ Filters in use: `lens_processed != true` (Lens watcher); `lens_correction != tru
 | `sources` | []string | Citation URLs |
 | `cycle` | int | Engine cycle this node first appeared in |
 
-Vector: 1536-dim, Cosine. IDs: hash-based uint64 from label.
+Vector: 3072-dim, Cosine. IDs: hash-based uint64 from label.
 
 #### `kae_meta_graph`
 
@@ -238,7 +238,7 @@ Vector: 1536-dim, Cosine. IDs: hash-based uint64 from label.
 | `occurrence_count` | int | Distinct runs this concept appeared in |
 | `run_occurrences` | string | JSON array of {run_id, cycle, weight, anomaly} |
 
-Vector: 1536-dim, Cosine. IDs: hash-based uint64 from concept name.
+Vector: 3072-dim, Cosine. IDs: hash-based uint64 from concept name.
 
 #### `kae_lens_findings`
 
@@ -252,7 +252,7 @@ Vector: 1536-dim, Cosine. IDs: hash-based uint64 from concept name.
 | `anchor_id` | string | kae_chunks point ID that triggered this finding |
 | `reasoning_model` | string | Model that produced this finding |
 
-Vector: 1536-dim, Cosine. IDs: UUID.
+Vector: 3072-dim, Cosine. IDs: UUID.
 
 ---
 
@@ -703,8 +703,8 @@ OLLAMA_URL=http://localhost:11434
 # Full endpoint, not the API base — the client POSTs to this URL directly.
 EMBEDDINGS_URL=https://openrouter.ai/api/v1/embeddings
 EMBEDDINGS_KEY=${OPENROUTER_API_KEY}
-EMBEDDINGS_MODEL=openai/text-embedding-3-small
-EMBEDDINGS_DIM=1536                   # must match the collections
+EMBEDDINGS_MODEL=google/gemini-embedding-2
+EMBEDDINGS_DIM=3072                   # must match the collections
 KAE_CHECKPOINT_DIR=.kae-checkpoints   # per-run embed/upsert checkpoints
 
 # ─── External Data Sources (Go worker) ───────────────

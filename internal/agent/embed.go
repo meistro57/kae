@@ -170,11 +170,11 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) *Embed
 
 	// Writing vectors from one space into a collection built for another
 	// produces records that look valid but cannot be searched correctly.
-	if dim := e.embedder.Dimensions(); dim != store.VectorDim {
+	if dim := e.embedder.Dimensions(); dim != e.qdrant.Dimensions() {
 		stats.Status = EmbedStatusFailed
 		stats.Err = fmt.Errorf(
-			"embedding space mismatch: client produces %d dims, collection %s expects %d — refusing to write",
-			dim, store.CollectionChunks, store.VectorDim)
+			"embedding space mismatch: embedder produces %d dims, Qdrant client expects %d — refusing to write",
+			dim, e.qdrant.Dimensions())
 		stats.Failed = len(chunks)
 		return stats
 	}

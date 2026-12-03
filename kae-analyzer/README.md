@@ -214,7 +214,7 @@ and vectors, then reports:
 
 - point counts, vector size and distance, and whether they match KAE's expected
   embedding space (`EMBEDDINGS_MODEL` / `EMBEDDINGS_DIM`, defaults
-  `openai/text-embedding-3-small` and 1536);
+  `google/gemini-embedding-2` and 3072);
 - payload coverage (missing `text`, `source`, `run_id`), repeated
   `source`+`text` pairs split into same-run and cross-run duplicates;
 - recorded producer models (`embedding_model` / `producer`) with an explicit

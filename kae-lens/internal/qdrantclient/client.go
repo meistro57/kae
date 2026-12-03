@@ -56,6 +56,37 @@ func (c *Client) Close() error {
 	return c.inner.Close()
 }
 
+// verifyCollectionSize refuses to use an existing collection built for another
+// embedding size. Returning nil for any existing collection hides a mismatch
+// until search results stop making sense.
+func (c *Client) verifyCollectionSize(ctx context.Context, name string, vectorSize uint64) error {
+	info, err := c.inner.GetCollectionInfo(ctx, name)
+	if err != nil {
+		return fmt.Errorf("checking collection %q configuration: %w", name, err)
+	}
+	vcfg := info.GetConfig().GetParams().GetVectorsConfig()
+	if vcfg == nil {
+		return nil
+	}
+
+	var sizes []uint64
+	if p := vcfg.GetParams(); p != nil {
+		sizes = append(sizes, p.GetSize())
+	} else if m := vcfg.GetParamsMap(); m != nil {
+		for _, p := range m.GetMap() {
+			sizes = append(sizes, p.GetSize())
+		}
+	}
+	for _, size := range sizes {
+		if size != 0 && size != vectorSize {
+			return fmt.Errorf("collection %q has vector size %d but Lens writes %d; "+
+				"refusing to use it (recreate the collection or fix embedding.dimensions)",
+				name, size, vectorSize)
+		}
+	}
+	return nil
+}
+
 // EnsureCollection creates a collection if it does not already exist.
 func (c *Client) EnsureCollection(ctx context.Context, name string, vectorSize uint64) error {
 	exists, err := c.inner.CollectionExists(ctx, name)
@@ -63,7 +94,7 @@ func (c *Client) EnsureCollection(ctx context.Context, name string, vectorSize u
 		return fmt.Errorf("checking collection existence: %w", err)
 	}
 	if exists {
-		return nil
+		return c.verifyCollectionSize(ctx, name, vectorSize)
 	}
 
 	err = c.inner.CreateCollection(ctx, &qdrant.CreateCollection{

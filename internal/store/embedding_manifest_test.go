@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,14 +74,14 @@ func TestStoreChunkOmitsUnknownManifest(t *testing.T) {
 
 func TestSearchChunksReadsEmbeddingManifest(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"result":[
+		_, _ = fmt.Fprintf(w, `{"result":[
 			{"id":"a","score":0.9,"payload":{
 				"text":"t",
 				"embedding_model":"openai/text-embedding-3-small",
-				"embedding_dims":1536,
-				"embedding_space":"openai/text-embedding-3-small:1536:Cosine:v1"
+				"embedding_dims":%d,
+				"embedding_space":"openai/text-embedding-3-small:%d:Cosine:v1"
 			}}
-		]}`))
+		]}`, VectorDim, VectorDim)
 	}))
 	defer srv.Close()
 

@@ -39,7 +39,7 @@ Lens picks up the main KAE `.env` keys automatically — no separate config need
 ```bash
 # Already in your KAE .env — Lens reads these as fallback:
 OPENROUTER_API_KEY=your-key    # for LLM reasoning
-OPENAI_API_KEY=your-key        # for embeddings (optional — falls back to OpenRouter)
+OPENAI_API_KEY=your-key        # optional: a separate embeddings key (otherwise OpenRouter)
 
 # Lens-specific overrides (take priority if set):
 LENS_OPENROUTER_API_KEY=your-key

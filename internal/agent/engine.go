@@ -154,21 +154,22 @@ func NewEngine(cfg *config.Config) *Engine {
 	if embedKey == "" {
 		embedKey = cfg.OpenRouterKey
 	}
+	embedder := embeddings.NewEmbedderWithConfig(embeddings.Config{
+		APIKey:     embedKey,
+		URL:        cfg.EmbeddingsURL,
+		Model:      cfg.EmbeddingsModel,
+		Dimensions: cfg.EmbeddingsDim,
+	})
 
 	return &Engine{
-		cfg:    cfg,
-		graph:  graph.New(),
-		brain:  brain,
-		fast:   fast,
-		ens:    ens,
-		ctrl:   ctrl,
-		qdrant: store.NewClient(cfg.QdrantURL),
-		embedder: embeddings.NewEmbedderWithConfig(embeddings.Config{
-			APIKey:     embedKey,
-			URL:        cfg.EmbeddingsURL,
-			Model:      cfg.EmbeddingsModel,
-			Dimensions: cfg.EmbeddingsDim,
-		}),
+		cfg:           cfg,
+		graph:         graph.New(),
+		brain:         brain,
+		fast:          fast,
+		ens:           ens,
+		ctrl:          ctrl,
+		qdrant:        store.NewClient(cfg.QdrantURL).WithDimensions(embedder.Dimensions()),
+		embedder:      embedder,
 		events:        make(chan Event, 256),
 		runID:         runID,
 		citationQueue: make(chan []ingestion.SourceChunk, 32),

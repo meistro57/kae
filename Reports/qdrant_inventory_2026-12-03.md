@@ -5,6 +5,11 @@
 - Sampling: up to 1000 points per collection. Metrics marked `sample` cover only the sampled points; counts outside the sample are unknown.
 - Expected KAE space: `openai/text-embedding-3-small` (1536 dims), Cosine — from defaults.
 
+> **Pre-reset snapshot.** These collections were subsequently archived to
+> `~/.kae-backups/2026-12-03-pre-gemini/` and recreated at 3072 dimensions for
+> `google/gemini-embedding-2`. This file is the record of the 1536-dim state
+> before that reset, not a description of the current deployment.
+
 ## Summary (read-only, 2026-12-03)
 
 - **KAE collections match the expected space.** `kae_chunks` (484 points),

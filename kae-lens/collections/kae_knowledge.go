@@ -19,4 +19,4 @@ type KnowledgePoint struct {
 const KnowledgeCollectionName = "kae_knowledge"
 
 // KnowledgeVectorSize is the embedding dimension for knowledge points.
-const KnowledgeVectorSize = 1536
+const KnowledgeVectorSize = 3072

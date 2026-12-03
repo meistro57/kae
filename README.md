@@ -112,13 +112,13 @@ OLLAMA_URL=http://localhost:11434
 QDRANT_URL=http://localhost:6333
 
 # Embeddings — required for ingestion (OpenAI-compatible endpoint).
-# Defaults to OpenRouter's openai/text-embedding-3-small (1536 dims).
+# Defaults to OpenRouter's google/gemini-embedding-2 (3072 dims).
 # EMBEDDINGS_KEY falls back to OPENROUTER_API_KEY.
 EMBEDDINGS_URL=https://openrouter.ai/api/v1/embeddings
 EMBEDDINGS_KEY=your_key_here
-EMBEDDINGS_MODEL=openai/text-embedding-3-small
+EMBEDDINGS_MODEL=google/gemini-embedding-2
 # Must match the collection's vector size or writes are refused.
-EMBEDDINGS_DIM=1536
+EMBEDDINGS_DIM=3072
 
 # Optional — per-run embed/upsert checkpoints for resumable ingestion
 KAE_CHECKPOINT_DIR=.kae-checkpoints
@@ -537,6 +537,11 @@ In **ensemble mode** (`--ensemble`), the brain role is replaced by N providers r
 
 KAE uses Qdrant as persistent vector memory. Ingested source chunks are embedded and stored, and each cycle retrieves the most similar passages from the current run (or from all runs with `--shared`) to ground the reasoning. Concept nodes are also stored for cross-run convergence.
 
+The current space is **`google/gemini-embedding-2`, 3072 dimensions, Cosine**.
+KAE's collections were reset onto it on 2026-12-03; older 1536-dim vectors are
+archived at `~/.kae-backups/2026-12-03-pre-gemini/` and are not searchable by the
+new space.
+
 ## Ingestion Sources
 
 | Source | Key required | Strength |
@@ -566,7 +571,7 @@ All sources run in parallel each cycle. CORE is silently skipped if the key is a
 | Retry | 3 attempts with exponential backoff for embed and upsert calls |
 | Write verification | Each batch is read back after upsert; only verified chunks become provenance |
 | `hnsw_ef` | `max(k×4, 64)` at query time |
-| Embedding | Required OpenAI-compatible endpoint; default `openai/text-embedding-3-small` (1536-dim). Responses are validated for count, index order, dimensions, finiteness and non-zero magnitude; mismatched spaces are refused. |
+| Embedding | Required OpenAI-compatible endpoint; default `google/gemini-embedding-2` (3072-dim). Responses are validated for count, index order, dimensions, finiteness and non-zero magnitude; mismatched spaces are refused. |
 | Memory isolation | Each run searches only its own chunks by default — use `--shared` to search across all runs |
 | Network access | Binds to `0.0.0.0:6333` — accessible on LAN by default |
 | Persisted path | `/qdrant/storage` only (named volume `kae-qdrant-data`) |
@@ -728,7 +733,7 @@ What the engine does now:
   `KAE_CHECKPOINT_DIR` (default `.kae-checkpoints/`) and resumed on the next
   attempt.
 - **Incompatible spaces are refused.** Startup compares the collection's vector
-  size and distance with KAE's (`1536`, Cosine) and errors instead of writing;
+  size and distance with KAE's (`3072`, Cosine) and errors instead of writing;
   `StoreChunks`, `SearchChunks` and `FindSimilarNodes` reject vectors of the
   wrong size. `EMBEDDINGS_URL`, `EMBEDDINGS_KEY`, `EMBEDDINGS_MODEL` and
   `EMBEDDINGS_DIM` are the configuration surface — there is no local hashing
@@ -764,8 +769,9 @@ kae-analyzer/audit_test.go
 writing: exact counts, sampled payload coverage, missing fields, repeated
 `source`+`text` pairs split into same-run and cross-run, recorded producers,
 unknown payload keys, and vector size/distance against the expected space. The
-first run is committed at `Reports/qdrant_inventory_2026-12-03.md`. It found
-KAE's collections at 1536/Cosine as expected, 107 repeated chunk pairs in
+first run (before the 2026-12-03 reset to Gemini embeddings) is committed at
+`Reports/qdrant_inventory_2026-12-03.md`. It found KAE's collections at
+1536/Cosine as expected, 107 repeated chunk pairs in
 `kae_chunks` (47 same-run, 60 cross-run), no recorded producer on old KAE
 points, and Meta-Bridge and FIELDWORK in a separate 3072-dim space
 (FIELDWORK records `google/gemini-embedding-2`).

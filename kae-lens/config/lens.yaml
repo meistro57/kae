@@ -37,8 +37,8 @@ llm:
   llm_timeout_seconds: 120      # per-call cap — stops a hung DeepSeek from canceling the whole batch
 
 embedding:
-  model: "text-embedding-3-small"
-  dimensions: 1536
+  model: "google/gemini-embedding-2"
+  dimensions: 3072
   openai_api_key: ""
 
 web:

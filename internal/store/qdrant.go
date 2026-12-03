@@ -18,7 +18,10 @@ const (
 	CollectionChunks    = "kae_chunks"     // raw ingested source chunks
 	CollectionNodes     = "kae_nodes"      // graph nodes across all runs
 	CollectionMetaGraph = "kae_meta_graph" // persistent cross-run concept graph
-	VectorDim           = 1536             // OpenRouter text-embedding-3-small
+	// VectorDim is the default embedding size KAE writes: google/gemini-embedding-2
+	// at full quality. Clients can be built for another size with WithDimensions;
+	// a collection configured for a different size is refused, never reused.
+	VectorDim = 3072
 )
 
 // Client wraps the Qdrant REST API
@@ -27,6 +30,7 @@ type Client struct {
 	http           *http.Client
 	writeAttempts  int
 	retryBaseDelay time.Duration
+	dim            int
 }
 
 func NewClient(baseURL string) *Client {
@@ -35,8 +39,22 @@ func NewClient(baseURL string) *Client {
 		http:           &http.Client{Timeout: 30 * time.Second},
 		writeAttempts:  3,
 		retryBaseDelay: 250 * time.Millisecond,
+		dim:            VectorDim,
 	}
 }
+
+// WithDimensions sets the vector size this client writes, creates and queries.
+// It must match the embedding model; a mismatch with an existing collection is
+// an error, not a silent overwrite.
+func (c *Client) WithDimensions(dim int) *Client {
+	if dim > 0 {
+		c.dim = dim
+	}
+	return c
+}
+
+// Dimensions reports the vector size this client expects.
+func (c *Client) Dimensions() int { return c.dim }
 
 // WithRetryPolicy overrides how many times a write is attempted and the first
 // backoff delay. Later attempts double the delay. Values <= 0 are ignored.
@@ -121,7 +139,7 @@ func (c *Client) StoreChunks(chunks []*Chunk) error {
 		if chunk.ID == "" {
 			return fmt.Errorf("chunk %d has no id", i)
 		}
-		if err := validateVector(chunk.Vector, VectorDim); err != nil {
+		if err := validateVector(chunk.Vector, c.dim); err != nil {
 			return fmt.Errorf("chunk %q: %w", chunk.ID, err)
 		}
 
@@ -205,10 +223,10 @@ func (c *Client) VerifyChunks(ids []string) (map[string]bool, error) {
 
 // validateQueryVector refuses to search a collection with a vector from a
 // different embedding space; raw similarity scores would be meaningless.
-func validateQueryVector(v []float32, collection string) error {
-	if len(v) != VectorDim {
+func validateQueryVector(v []float32, collection string, dim int) error {
+	if len(v) != dim {
 		return fmt.Errorf("query vector has %d dimensions but collection %s expects %d; refusing to compare across embedding spaces",
-			len(v), collection, VectorDim)
+			len(v), collection, dim)
 	}
 	return nil
 }
@@ -250,7 +268,7 @@ func asUint64(v any) (uint64, bool) {
 
 // SearchChunks finds the top-k semantically similar chunks to a query vector
 func (c *Client) SearchChunks(vector []float32, topK int, filter map[string]any) ([]*Chunk, error) {
-	if err := validateQueryVector(vector, CollectionChunks); err != nil {
+	if err := validateQueryVector(vector, CollectionChunks, c.dim); err != nil {
 		return nil, err
 	}
 	body := map[string]any{
@@ -340,7 +358,7 @@ func (c *Client) StoreNode(node *NodeRecord) error {
 
 // FindSimilarNodes finds semantically similar nodes — used for cross-run convergence
 func (c *Client) FindSimilarNodes(vector []float32, topK int, excludeRunID string) ([]*NodeRecord, error) {
-	if err := validateQueryVector(vector, CollectionNodes); err != nil {
+	if err := validateQueryVector(vector, CollectionNodes, c.dim); err != nil {
 		return nil, err
 	}
 	body := map[string]any{
@@ -482,9 +500,9 @@ func (c *Client) verifyCollection(name string, cfg *CollectionConfig) error {
 			name, len(cfg.Vectors))
 	}
 	v := cfg.Vectors[0]
-	if v.Size != VectorDim {
+	if v.Size != c.dim {
 		return fmt.Errorf("collection %s has vector size %d but KAE writes %d-dim vectors; "+
-			"refusing to use it (recreate the collection or fix EMBEDDINGS_DIM)", name, v.Size, VectorDim)
+			"refusing to use it (recreate the collection or fix EMBEDDINGS_DIM)", name, v.Size, c.dim)
 	}
 	if !strings.EqualFold(v.Distance, "Cosine") {
 		return fmt.Errorf("collection %s uses %q distance but KAE scores with cosine; refusing to use it",
@@ -507,7 +525,7 @@ func (c *Client) ensureCollection(name string) error {
 	// Create it
 	body := map[string]any{
 		"vectors": map[string]any{
-			"size":     VectorDim,
+			"size":     c.dim,
 			"distance": "Cosine",
 		},
 	}

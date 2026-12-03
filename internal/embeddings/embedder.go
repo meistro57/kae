@@ -12,11 +12,11 @@ import (
 )
 
 const (
-	// DefaultModel is the embedding model KAE has historically used. It is an
-	// OpenRouter model id, not a bare OpenAI one.
-	DefaultModel = "openai/text-embedding-3-small"
+	// DefaultModel is the embedding model KAE writes with. It is an OpenRouter
+	// model id. Gemini Embedding 2 is multimodal and 3072-dim at full quality.
+	DefaultModel = "google/gemini-embedding-2"
 	// DefaultDim is the vector size of DefaultModel.
-	DefaultDim = 1536
+	DefaultDim = 3072
 	// DefaultURL is the OpenRouter-compatible embeddings endpoint.
 	DefaultURL = "https://openrouter.ai/api/v1/embeddings"
 
@@ -150,10 +150,16 @@ func (e *Embedder) EmbedBatch(texts []string) ([][]float32, error) {
 }
 
 func (e *Embedder) embedOnce(texts []string) ([][]float32, bool, error) {
-	body, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"model": e.model,
 		"input": texts,
-	})
+	}
+	// Ask for the configured size explicitly. Gemini Embedding 2 supports
+	// 3072/1536/768; sending it avoids depending on a provider default.
+	if e.dim > 0 {
+		payload["dimensions"] = e.dim
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, false, fmt.Errorf("embed marshal: %w", err)
 	}

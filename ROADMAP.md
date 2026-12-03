@@ -1857,6 +1857,32 @@ Entries here record completed work that changed behaviour, with the receipt
 that lets anyone re-check it. Not a changelog of every commit — only changes
 that alter what the engine does or what its output means.
 
+### 2026-12-03 — Reset KAE collections onto Google Gemini Embedding 2
+
+**Why.** Vectors from different models are not comparable. Moving KAE to
+`google/gemini-embedding-2` requires its own collections; reusing the old
+1536-dim ones would produce records that look valid and return nonsense.
+
+**What.** `kae_chunks`, `kae_nodes` and `kae_meta_graph` were dumped with
+payloads and vectors (484 / 149 / 148 points, dump line counts checked against
+exact counts), archived under `~/.kae-backups/2026-12-03-pre-gemini/`, then
+deleted and recreated at 3072-dim Cosine. No other collection on the server was
+touched — `mb_chunks`, `mb_sources`, `fieldwork` and the rest were left intact.
+
+Code now matches that space: the embedder defaults to
+`google/gemini-embedding-2` and sends `dimensions` explicitly; the store client
+is dimension-aware (`WithDimensions`) and refuses collections built for another
+size; Lens uses the same model/dimension and verifies an existing collection's
+size instead of accepting any collection that exists.
+
+**Receipt.** A single live embedding call through the configured path returned
+3072 non-zero components. Fresh collections:
+`kae_chunks`, `kae_nodes`, `kae_meta_graph` = size 3072, Cosine, 0 points.
+
+**Note on scope.** This is a reset, not a migration: the archived 1536-dim
+vectors were not re-embedded. The pre-reset inventory remains at
+`Reports/qdrant_inventory_2026-12-03.md` as the record of what was replaced.
+
 ### 2026-12-03 — Issue #11: verified ingestion writes
 
 **Defect.** The embed phase was fire-and-forget. It continued after embed

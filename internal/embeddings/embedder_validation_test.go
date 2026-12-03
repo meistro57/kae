@@ -1,7 +1,9 @@
 package embeddings
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -267,5 +269,25 @@ func TestEmbedderDefaultsDescribeEmbeddingSpace(t *testing.T) {
 	}
 	if e.Dimensions() != DefaultDim {
 		t.Fatalf("dimensions = %d, want %d", e.Dimensions(), DefaultDim)
+	}
+}
+
+func TestEmbedBatchSendsConfiguredDimensions(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		writeJSON(w, 200, responseJSON(itemJSON(0, eight(1)...)))
+	}))
+	defer srv.Close()
+
+	if _, err := testEmbedder(srv.URL).EmbedBatch([]string{"a"}); err != nil {
+		t.Fatalf("EmbedBatch: %v", err)
+	}
+	if dims, _ := got["dimensions"].(float64); int(dims) != 8 {
+		t.Fatalf("request dimensions = %v, want 8", got["dimensions"])
+	}
+	if got["model"] != "test/model" {
+		t.Fatalf("request model = %v", got["model"])
 	}
 }

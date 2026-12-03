@@ -23,8 +23,8 @@ import (
 // never infers a producer model from a collection name or vector size.
 
 const (
-	auditDefaultModel = "openai/text-embedding-3-small"
-	auditDefaultDim   = 1536
+	auditDefaultModel = "google/gemini-embedding-2"
+	auditDefaultDim   = 3072
 	auditDefaultList  = "kae_chunks,kae_nodes,kae_meta_graph"
 )
 

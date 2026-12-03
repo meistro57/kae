@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ func collectionServer(t *testing.T, body string, status int) (*httptest.Server, 
 }
 
 func TestEnsureCollectionAcceptsMatchingSpace(t *testing.T) {
-	srv, created := collectionServer(t, `{"result":{"config":{"params":{"vectors":{"size":1536,"distance":"Cosine"}}}}}`, 200)
+	srv, created := collectionServer(t, fmt.Sprintf(`{"result":{"config":{"params":{"vectors":{"size":%d,"distance":"Cosine"}}}}}`, VectorDim), 200)
 	defer srv.Close()
 
 	if err := NewClient(srv.URL).ensureCollection(CollectionChunks); err != nil {
@@ -42,7 +43,7 @@ func TestEnsureCollectionAcceptsMatchingSpace(t *testing.T) {
 }
 
 func TestEnsureCollectionAcceptsSingleNamedVector(t *testing.T) {
-	srv, _ := collectionServer(t, `{"result":{"config":{"params":{"vectors":{"text":{"size":1536,"distance":"Cosine"}}}}}}`, 200)
+	srv, _ := collectionServer(t, fmt.Sprintf(`{"result":{"config":{"params":{"vectors":{"text":{"size":%d,"distance":"Cosine"}}}}}}`, VectorDim), 200)
 	defer srv.Close()
 
 	if err := NewClient(srv.URL).ensureCollection(CollectionChunks); err != nil {
@@ -64,7 +65,7 @@ func TestEnsureCollectionRejectsWrongDimension(t *testing.T) {
 }
 
 func TestEnsureCollectionRejectsWrongDistance(t *testing.T) {
-	srv, _ := collectionServer(t, `{"result":{"config":{"params":{"vectors":{"size":1536,"distance":"Euclid"}}}}}`, 200)
+	srv, _ := collectionServer(t, fmt.Sprintf(`{"result":{"config":{"params":{"vectors":{"size":%d,"distance":"Euclid"}}}}}`, VectorDim), 200)
 	defer srv.Close()
 
 	err := NewClient(srv.URL).ensureCollection(CollectionChunks)
@@ -77,9 +78,9 @@ func TestEnsureCollectionRejectsWrongDistance(t *testing.T) {
 }
 
 func TestEnsureCollectionRejectsMultipleVectorSpaces(t *testing.T) {
-	srv, _ := collectionServer(t, `{"result":{"config":{"params":{"vectors":{
-		"text":{"size":1536,"distance":"Cosine"},
-		"image":{"size":512,"distance":"Cosine"}}}}}}`, 200)
+	srv, _ := collectionServer(t, fmt.Sprintf(`{"result":{"config":{"params":{"vectors":{
+		"text":{"size":%d,"distance":"Cosine"},
+		"image":{"size":512,"distance":"Cosine"}}}}}}`, VectorDim), 200)
 	defer srv.Close()
 
 	err := NewClient(srv.URL).ensureCollection(CollectionChunks)

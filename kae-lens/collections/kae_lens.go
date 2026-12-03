@@ -35,4 +35,4 @@ type LensFinding struct {
 const LensFindingsCollectionName = "kae_lens_findings"
 
 // LensFindingVectorSize matches the knowledge collection embedding dimension.
-const LensFindingVectorSize = 1536
+const LensFindingVectorSize = 3072

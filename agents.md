@@ -124,12 +124,12 @@ instead of discarded (issue #11).
 | Detail | Value |
 |--------|-------|
 | Collections | `kae_chunks` (source passages), `kae_nodes` (graph nodes), `kae_meta_graph` (cross-run concepts) |
-| Dimensions | 1536 (`store.VectorDim`, override with `EMBEDDINGS_DIM`) |
+| Dimensions | 3072 (`store.VectorDim`, override with `EMBEDDINGS_DIM`) |
 | Distance | Cosine (verified on startup) |
 | Default URL | `http://localhost:6333` (override: `QDRANT_URL`) |
 
 **Embedding method:** an OpenAI-compatible embeddings endpoint, default
-OpenRouter `openai/text-embedding-3-small` (`EMBEDDINGS_URL`,
+OpenRouter `google/gemini-embedding-2` (`EMBEDDINGS_URL`,
 `EMBEDDINGS_KEY`, `EMBEDDINGS_MODEL`). There is no local feature-hashing
 fallback. Responses are validated for count, per-item index, dimensions,
 finite/non-zero components, and transient failures are retried with bounded
@@ -187,8 +187,8 @@ All config is loaded from environment variables or `.env`:
 | `OPENROUTER_API_KEY` | yes | — | LLM access; also the default embeddings key |
 | `EMBEDDINGS_URL` | no | `https://openrouter.ai/api/v1/embeddings` | Full OpenAI-compatible embeddings endpoint |
 | `EMBEDDINGS_KEY` | no | `OPENROUTER_API_KEY` | Embeddings API key |
-| `EMBEDDINGS_MODEL` | no | `openai/text-embedding-3-small` | Embedding model |
-| `EMBEDDINGS_DIM` | no | `1536` | Expected vector size; must match the collection |
+| `EMBEDDINGS_MODEL` | no | `google/gemini-embedding-2` | Embedding model |
+| `EMBEDDINGS_DIM` | no | `3072` | Expected vector size; must match the collection |
 | `QDRANT_URL` | no | `http://localhost:6333` | Vector store |
 | `KAE_CHECKPOINT_DIR` | no | `.kae-checkpoints` | Per-run embed/upsert checkpoints; empty disables |
 
