@@ -3,9 +3,14 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,15 +23,54 @@ const (
 
 // Client wraps the Qdrant REST API
 type Client struct {
-	baseURL string
-	http    *http.Client
+	baseURL        string
+	http           *http.Client
+	writeAttempts  int
+	retryBaseDelay time.Duration
 }
 
 func NewClient(baseURL string) *Client {
 	return &Client{
-		baseURL: baseURL,
-		http:    &http.Client{Timeout: 30 * time.Second},
+		baseURL:        baseURL,
+		http:           &http.Client{Timeout: 30 * time.Second},
+		writeAttempts:  3,
+		retryBaseDelay: 250 * time.Millisecond,
 	}
+}
+
+// WithRetryPolicy overrides how many times a write is attempted and the first
+// backoff delay. Later attempts double the delay. Values <= 0 are ignored.
+func (c *Client) WithRetryPolicy(attempts int, baseDelay time.Duration) *Client {
+	if attempts > 0 {
+		c.writeAttempts = attempts
+	}
+	if baseDelay > 0 {
+		c.retryBaseDelay = baseDelay
+	}
+	return c
+}
+
+// APIError is a Qdrant failure that keeps the HTTP status so callers can decide
+// whether retrying is worthwhile.
+type APIError struct {
+	Op     string
+	Status int // 0 for transport failures
+	Body   string
+	Err    error
+}
+
+func (e *APIError) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("qdrant %s: %v", e.Op, e.Err)
+	}
+	return fmt.Sprintf("qdrant %s → %d: %s", e.Op, e.Status, e.Body)
+}
+
+func (e *APIError) Unwrap() error { return e.Err }
+
+// Retryable reports whether the failure is likely transient.
+func (e *APIError) Retryable() bool {
+	return e.Status == 0 || e.Status == http.StatusTooManyRequests || e.Status >= 500
 }
 
 // ── Chunk storage ─────────────────────────────────────────────────────────────
@@ -48,26 +92,147 @@ type Chunk struct {
 	Vector         []float32
 }
 
-// StoreChunk upserts a text chunk with its embedding
+// StoreChunk upserts a text chunk with its embedding.
 func (c *Client) StoreChunk(chunk *Chunk) error {
-	point := map[string]any{
-		"id":     pointID(chunk.ID),
-		"vector": chunk.Vector,
-		"payload": map[string]any{
-			"text":              chunk.Text,
-			"source":            chunk.Source,
-			"run_topic":         chunk.RunTopic,
-			"semantic_domain":   chunk.SemanticDomain,
-			"domain_confidence": chunk.DomainConfidence,
-			"run_id":            chunk.RunID,
-			"lens_correction":   chunk.LensCorrection,
-		},
+	return c.StoreChunks([]*Chunk{chunk})
+}
+
+// StoreChunks upserts a batch of chunks in one request. It validates every
+// vector against the collection's embedding space first (issue #11) and only
+// reports success when Qdrant acknowledges the write as completed. Validation
+// failures happen before any HTTP call, so a malformed batch cannot partially
+// poison the collection.
+func (c *Client) StoreChunks(chunks []*Chunk) error {
+	if len(chunks) == 0 {
+		return nil
 	}
-	return c.upsertPoints(CollectionChunks, []map[string]any{point})
+
+	points := make([]map[string]any, 0, len(chunks))
+	for i, chunk := range chunks {
+		if chunk == nil {
+			return fmt.Errorf("chunk %d is nil", i)
+		}
+		if chunk.ID == "" {
+			return fmt.Errorf("chunk %d has no id", i)
+		}
+		if err := validateVector(chunk.Vector, VectorDim); err != nil {
+			return fmt.Errorf("chunk %q: %w", chunk.ID, err)
+		}
+		points = append(points, map[string]any{
+			"id":     pointID(chunk.ID),
+			"vector": chunk.Vector,
+			"payload": map[string]any{
+				"text":              chunk.Text,
+				"source":            chunk.Source,
+				"run_topic":         chunk.RunTopic,
+				"semantic_domain":   chunk.SemanticDomain,
+				"domain_confidence": chunk.DomainConfidence,
+				"run_id":            chunk.RunID,
+				"lens_correction":   chunk.LensCorrection,
+			},
+		})
+	}
+	return c.upsertPoints(CollectionChunks, points)
+}
+
+// VerifyChunks reads chunk IDs back from the collection and reports which ones
+// are actually persisted. An acknowledged upsert is not proof of storage, so
+// callers that treat chunks as evidence verify before claiming success.
+func (c *Client) VerifyChunks(ids []string) (map[string]bool, error) {
+	found := make(map[string]bool, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+
+	hashed := make([]uint64, 0, len(ids))
+	byHash := make(map[uint64]string, len(ids))
+	for _, id := range ids {
+		h := pointID(id)
+		hashed = append(hashed, h)
+		byHash[h] = id
+	}
+
+	data, err := c.post(fmt.Sprintf("/collections/%s/points", CollectionChunks), map[string]any{
+		"ids":          hashed,
+		"with_payload": false,
+		"with_vector":  false,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		Result []struct {
+			ID any `json:"id"`
+		} `json:"result"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber() // point IDs are uint64; float64 would lose the low bits
+	if err := dec.Decode(&result); err != nil {
+		return nil, fmt.Errorf("verify unmarshal: %w", err)
+	}
+	for _, p := range result.Result {
+		h, ok := asUint64(p.ID)
+		if !ok {
+			continue
+		}
+		if id, ok := byHash[h]; ok {
+			found[id] = true
+		}
+	}
+	return found, nil
+}
+
+// validateQueryVector refuses to search a collection with a vector from a
+// different embedding space; raw similarity scores would be meaningless.
+func validateQueryVector(v []float32, collection string) error {
+	if len(v) != VectorDim {
+		return fmt.Errorf("query vector has %d dimensions but collection %s expects %d; refusing to compare across embedding spaces",
+			len(v), collection, VectorDim)
+	}
+	return nil
+}
+
+// validateVector enforces the vector shape the collection expects.
+func validateVector(v []float32, dim int) error {
+	if len(v) != dim {
+		return fmt.Errorf("embedding dimension %d does not match collection dimension %d", len(v), dim)
+	}
+	nonZero := false
+	for _, x := range v {
+		if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+			return fmt.Errorf("embedding contains non-finite component")
+		}
+		if x != 0 {
+			nonZero = true
+		}
+	}
+	if !nonZero {
+		return fmt.Errorf("embedding is an all-zero vector")
+	}
+	return nil
+}
+
+func asUint64(v any) (uint64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return uint64(n), true
+	case uint64:
+		return n, true
+	case int64:
+		return uint64(n), true
+	case json.Number:
+		u, err := strconv.ParseUint(n.String(), 10, 64)
+		return u, err == nil
+	}
+	return 0, false
 }
 
 // SearchChunks finds the top-k semantically similar chunks to a query vector
 func (c *Client) SearchChunks(vector []float32, topK int, filter map[string]any) ([]*Chunk, error) {
+	if err := validateQueryVector(vector, CollectionChunks); err != nil {
+		return nil, err
+	}
 	body := map[string]any{
 		"vector":       vector,
 		"limit":        topK,
@@ -152,6 +317,9 @@ func (c *Client) StoreNode(node *NodeRecord) error {
 
 // FindSimilarNodes finds semantically similar nodes — used for cross-run convergence
 func (c *Client) FindSimilarNodes(vector []float32, topK int, excludeRunID string) ([]*NodeRecord, error) {
+	if err := validateQueryVector(vector, CollectionNodes); err != nil {
+		return nil, err
+	}
 	body := map[string]any{
 		"vector":       vector,
 		"limit":        topK,
@@ -200,7 +368,9 @@ func (c *Client) FindSimilarNodes(vector []float32, topK int, excludeRunID strin
 
 // ── Collection management ─────────────────────────────────────────────────────
 
-// EnsureCollections creates collections if they don't exist
+// EnsureCollections creates collections if they don't exist and rejects
+// existing collections configured for a different embedding space. Returning
+// success for any HTTP 200 hid incompatible collections (issue #13).
 func (c *Client) EnsureCollections() error {
 	for _, name := range []string{CollectionChunks, CollectionNodes} {
 		if err := c.ensureCollection(name); err != nil {
@@ -210,15 +380,105 @@ func (c *Client) EnsureCollections() error {
 	return c.EnsureMetaGraphCollection()
 }
 
-func (c *Client) ensureCollection(name string) error {
-	// Check if exists
-	resp, err := c.http.Get(c.baseURL + "/collections/" + name)
+// VectorConfig is one vector space declared by a collection.
+type VectorConfig struct {
+	Name     string
+	Size     int
+	Distance string
+}
+
+// CollectionConfig is the subset of a collection's configuration KAE verifies
+// before it trusts the collection with vectors.
+type CollectionConfig struct {
+	Vectors []VectorConfig
+}
+
+// CollectionConfig fetches and parses a collection's vector configuration.
+func (c *Client) CollectionConfig(name string) (*CollectionConfig, error) {
+	data, err := c.get("/collections/" + name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	resp.Body.Close()
-	if resp.StatusCode == 200 {
-		return nil // already exists
+
+	var res struct {
+		Result struct {
+			Config struct {
+				Params struct {
+					Vectors json.RawMessage `json:"vectors"`
+				} `json:"params"`
+			} `json:"config"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(data, &res); err != nil {
+		return nil, fmt.Errorf("collection config unmarshal: %w", err)
+	}
+	return parseCollectionVectors(res.Result.Config.Params.Vectors)
+}
+
+func parseCollectionVectors(raw json.RawMessage) (*CollectionConfig, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("collection config has no vector definition")
+	}
+
+	// Unnamed vector: {"size":1536,"distance":"Cosine",...}
+	var single VectorConfig
+	if err := json.Unmarshal(raw, &single); err == nil && single.Size > 0 {
+		single.Name = ""
+		return &CollectionConfig{Vectors: []VectorConfig{single}}, nil
+	}
+
+	// Named vectors: {"text":{"size":1536,"distance":"Cosine"},...}
+	var named map[string]VectorConfig
+	if err := json.Unmarshal(raw, &named); err != nil {
+		return nil, fmt.Errorf("collection vector config unmarshal: %w", err)
+	}
+	if len(named) == 0 {
+		return nil, fmt.Errorf("collection declares no vectors")
+	}
+	names := make([]string, 0, len(named))
+	for name := range named {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	cfg := &CollectionConfig{Vectors: make([]VectorConfig, 0, len(names))}
+	for _, name := range names {
+		v := named[name]
+		v.Name = name
+		cfg.Vectors = append(cfg.Vectors, v)
+	}
+	return cfg, nil
+}
+
+// verifyCollection refuses to use a collection whose vector space differs from
+// what KAE writes. A size/distance mismatch produces points that look stored but
+// cannot be searched as intended, so it is an error rather than a warning.
+func (c *Client) verifyCollection(name string, cfg *CollectionConfig) error {
+	if len(cfg.Vectors) != 1 {
+		return fmt.Errorf("collection %s declares %d vector spaces; KAE expects exactly one",
+			name, len(cfg.Vectors))
+	}
+	v := cfg.Vectors[0]
+	if v.Size != VectorDim {
+		return fmt.Errorf("collection %s has vector size %d but KAE writes %d-dim vectors; "+
+			"refusing to use it (recreate the collection or fix EMBEDDINGS_DIM)", name, v.Size, VectorDim)
+	}
+	if !strings.EqualFold(v.Distance, "Cosine") {
+		return fmt.Errorf("collection %s uses %q distance but KAE scores with cosine; refusing to use it",
+			name, v.Distance)
+	}
+	return nil
+}
+
+func (c *Client) ensureCollection(name string) error {
+	cfg, err := c.CollectionConfig(name)
+	if err == nil {
+		return c.verifyCollection(name, cfg)
+	}
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
+		return err
 	}
 
 	// Create it
@@ -235,11 +495,38 @@ func (c *Client) ensureCollection(name string) error {
 // ── HTTP helpers ──────────────────────────────────────────────────────────────
 
 func (c *Client) upsertPoints(collection string, points []map[string]any) error {
-	_, err := c.put(
-		fmt.Sprintf("/collections/%s/points", collection),
+	if len(points) == 0 {
+		return nil
+	}
+
+	// wait=true makes Qdrant apply the write before answering, so a
+	// "completed" acknowledgement is meaningful rather than a queue receipt.
+	data, err := c.doRetry(
+		"PUT",
+		fmt.Sprintf("/collections/%s/points?wait=true", collection),
 		map[string]any{"points": points},
 	)
-	return err
+	if err != nil {
+		return err
+	}
+
+	var ack struct {
+		Status string `json:"status"`
+		Result struct {
+			Status string `json:"status"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(data, &ack); err != nil {
+		return fmt.Errorf("qdrant upsert %s: unreadable acknowledgement: %w", collection, err)
+	}
+	if ack.Status != "" && ack.Status != "ok" {
+		return fmt.Errorf("qdrant upsert %s: status %q", collection, ack.Status)
+	}
+	if ack.Result.Status != "completed" {
+		return fmt.Errorf("qdrant upsert %s was not completed (status %q); data may not be persisted",
+			collection, ack.Result.Status)
+	}
+	return nil
 }
 
 func (c *Client) post(path string, body any) ([]byte, error) {
@@ -250,23 +537,64 @@ func (c *Client) put(path string, body any) ([]byte, error) {
 	return c.do("PUT", path, body)
 }
 
+func (c *Client) get(path string) ([]byte, error) {
+	return c.do("GET", path, nil)
+}
+
+// doRetry retries writes on transient failures with bounded exponential
+// backoff. Non-retryable errors are returned immediately.
+func (c *Client) doRetry(method, path string, body any) ([]byte, error) {
+	attempts := c.writeAttempts
+	if attempts <= 0 {
+		attempts = 1
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(c.retryBaseDelay << (attempt - 1))
+		}
+		data, err := c.do(method, path, body)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || !apiErr.Retryable() {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("qdrant %s %s failed after %d attempts: %w", method, path, attempts, lastErr)
+}
+
 func (c *Client) do(method, path string, body any) ([]byte, error) {
-	b, _ := json.Marshal(body)
-	req, err := http.NewRequest(method, c.baseURL+path, bytes.NewReader(b))
+	var reader io.Reader = http.NoBody
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("qdrant %s %s: marshal: %w", method, path, err)
+		}
+		reader = bytes.NewReader(b)
+	}
+
+	req, err := http.NewRequest(method, c.baseURL+path, reader)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("qdrant %s %s: %w", method, path, err)
+		return nil, &APIError{Op: method + " " + path, Err: err}
 	}
 	defer resp.Body.Close()
 
 	data, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("qdrant %s %s → %d: %s", method, path, resp.StatusCode, data)
+		return nil, &APIError{Op: method + " " + path, Status: resp.StatusCode, Body: string(data)}
 	}
 	return data, nil
 }

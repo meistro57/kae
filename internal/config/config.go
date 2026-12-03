@@ -29,11 +29,18 @@ type Config struct {
 	ResumeGraphPath string
 	SaveGraphPath   string
 	LiveStatePath   string
+	// CheckpointDir records per-run embed/upsert progress so an interrupted
+	// ingestion can resume without redoing verified batches. Empty disables
+	// checkpointing.
+	CheckpointDir string
 
 	// Embeddings — optional OpenAI-compatible endpoint
 	EmbeddingsURL   string
 	EmbeddingsKey   string
 	EmbeddingsModel string
+	// EmbeddingsDim is the expected vector size. Zero means the built-in
+	// default. It must match the target collection or writes are refused.
+	EmbeddingsDim int
 
 	// Additional provider keys
 	AnthropicKey string
@@ -87,9 +94,11 @@ func Load() (*Config, error) {
 		Model:           "deepseek/deepseek-v4-pro",
 		FastModel:       "google/gemini-2.5-flash",
 		QdrantURL:       envOr("QDRANT_URL", "http://localhost:6333"),
+		CheckpointDir:   envOr("KAE_CHECKPOINT_DIR", ".kae-checkpoints"),
 		EmbeddingsURL:   os.Getenv("EMBEDDINGS_URL"),
-		EmbeddingsKey:   os.Getenv("EMBEDDINGS_KEY"),
-		EmbeddingsModel: envOr("EMBEDDINGS_MODEL", "text-embedding-3-small"),
+		EmbeddingsKey:   envOr("EMBEDDINGS_KEY", key),
+		EmbeddingsModel: os.Getenv("EMBEDDINGS_MODEL"),
+		EmbeddingsDim:   envInt("EMBEDDINGS_DIM"),
 		LiveStatePath:   os.Getenv("KAE_LIVE_STATE"),
 		// Discourse cycle streaming — enabled when URL and key are both set
 		DiscourseURL:      os.Getenv("DISCOURSE_URL"),

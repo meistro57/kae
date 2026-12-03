@@ -1857,6 +1857,66 @@ Entries here record completed work that changed behaviour, with the receipt
 that lets anyone re-check it. Not a changelog of every commit — only changes
 that alter what the engine does or what its output means.
 
+### 2026-12-03 — Issue #11: verified ingestion writes
+
+**Defect.** The embed phase was fire-and-forget. It continued after embed
+errors, discarded every `StoreChunk` error with `_ =`, and then aggregated the
+topic node's sources and confidence from the original chunk slice — including
+chunks that had never persisted. The embedding client returned vectors in
+response order with no count, index, dimension or finiteness checks, so a
+truncated or reordered response became silently mispaired evidence.
+
+**Fix.** `Embedder` validates each response (one vector per input, index as a
+permutation of the request, dimensions, finite and non-zero components) and
+retries transient failures with bounded backoff. `store.StoreChunks` upserts
+with `wait=true`, rejects non-`completed` acknowledgements and retries
+transport/5xx failures; `VerifyChunks` reads points back. `embedPhase` reports
+expected/embedded/written/verified/failed with `complete|partial|failed`
+status, repairs unreadable points, checkpoints verified IDs under
+`KAE_CHECKPOINT_DIR`, and builds node provenance only from verified chunks.
+Deterministic chunk IDs keep retries idempotent. `syncNodesToQdrant` and the
+topic-node write now emit their errors instead of discarding them.
+
+**Receipt.**
+```
+internal/embeddings/embedder_validation_test.go   PASS
+internal/store/write_hardening_test.go            PASS
+internal/agent/embed_test.go                      PASS
+```
+Failure injection covers short/reordered/duplicate embedding responses, wrong
+dimensions, zero/non-finite vectors, 4xx vs 5xx retry bounds, mid-batch Qdrant
+5xx, and readback loss.
+
+**Note on scope.** Tests run against `httptest` fakes; persistence is asserted
+at the request/response boundary, not against a live Qdrant.
+
+### 2026-12-03 — Issue #13: embedding-space compatibility (partial)
+
+**Defect.** `ensureCollection` returned success for any existing collection on
+HTTP 200 without inspecting its vector configuration, while writes assumed
+1536 dims. Retrieval had no local guard against querying a collection with a
+vector from another model.
+
+**Fix.** `CollectionConfig` fetch/parse plus `verifyCollection` check vector
+size and distance at startup and refuse a mismatch (`collection %s has vector
+size 384 but KAE writes 1536`). `SearchChunks` and `FindSimilarNodes` reject
+wrong-sized query vectors before sending them. `EMBEDDINGS_URL`, `KEY`,
+`MODEL` and `DIM` are now actually wired into the client (previously loaded
+but unused), and the README's non-existent feature-hashing fallback was
+removed.
+
+**Receipt.**
+```
+internal/store/collection_config_test.go          PASS
+```
+Covers matching space, single named vector, wrong size, wrong distance,
+multiple vector spaces, creation of a missing collection, and query refusal.
+
+**Note on scope.** The read-only corpus/space audit in the issue (actual
+counts, producer model per collection, duplicates, coverage) needs a live
+deployment and is not part of this change. No migration or re-embed was
+performed.
+
 ### 2026-11-30 — Issue #7: lens correction provenance (M008 + M009)
 
 **Defect.** Generated lens corrections were losing two properties between the

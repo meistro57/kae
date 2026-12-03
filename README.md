@@ -111,11 +111,17 @@ OLLAMA_URL=http://localhost:11434
 # Optional — Qdrant vector memory (setup.sh starts this automatically)
 QDRANT_URL=http://localhost:6333
 
-# Optional — real semantic embeddings via any OpenAI-compatible endpoint
-# Without these, KAE falls back to feature hashing (fast, no API needed)
-EMBEDDINGS_URL=https://api.openai.com
-EMBEDDINGS_KEY=your_openai_key_here
-EMBEDDINGS_MODEL=text-embedding-3-small
+# Embeddings — required for ingestion (OpenAI-compatible endpoint).
+# Defaults to OpenRouter's openai/text-embedding-3-small (1536 dims).
+# EMBEDDINGS_KEY falls back to OPENROUTER_API_KEY.
+EMBEDDINGS_URL=https://openrouter.ai/api/v1/embeddings
+EMBEDDINGS_KEY=your_key_here
+EMBEDDINGS_MODEL=openai/text-embedding-3-small
+# Must match the collection's vector size or writes are refused.
+EMBEDDINGS_DIM=1536
+
+# Optional — per-run embed/upsert checkpoints for resumable ingestion
+KAE_CHECKPOINT_DIR=.kae-checkpoints
 
 # Optional — CORE open-access full-text papers (core.ac.uk/services/api)
 # Without this key CORE is silently skipped; all other sources still run
@@ -529,7 +535,7 @@ In **ensemble mode** (`--ensemble`), the brain role is replaced by N providers r
 
 ## Vector Memory (Qdrant)
 
-KAE uses Qdrant as optional persistent vector memory. When running, every concept node is embedded and stored — future cycles retrieve semantically similar nodes from previous sessions to ground the reasoning.
+KAE uses Qdrant as persistent vector memory. Ingested source chunks are embedded and stored, and each cycle retrieves the most similar passages from the current run (or from all runs with `--shared`) to ground the reasoning. Concept nodes are also stored for cross-run convergence.
 
 ## Ingestion Sources
 
@@ -556,16 +562,19 @@ All sources run in parallel each cycle. CORE is silently skipped if the key is a
 | Distance | Cosine |
 | Payload indexes | `domain`, `label` (keyword, created before HNSW builds) |
 | `kae_chunks` payload | `text`, `source`, `run_topic` (exploration theme), `semantic_domain` (content classification), `domain_confidence` (0–1), `run_id` |
-| Batch size | 64 points per upsert request |
-| Retry | 3 attempts, 100ms/300ms backoff |
+| Batch size | 20 chunks per embed/upsert request |
+| Retry | 3 attempts with exponential backoff for embed and upsert calls |
+| Write verification | Each batch is read back after upsert; only verified chunks become provenance |
 | `hnsw_ef` | `max(k×4, 64)` at query time |
-| Embedding fallback | Feature hashing (128-dim, no API needed) |
-| Embedding (configured) | Any OpenAI-compatible endpoint — default `text-embedding-3-small` (1536-dim) |
+| Embedding | Required OpenAI-compatible endpoint; default `openai/text-embedding-3-small` (1536-dim). Responses are validated for count, index order, dimensions, finiteness and non-zero magnitude; mismatched spaces are refused. |
 | Memory isolation | Each run searches only its own chunks by default — use `--shared` to search across all runs |
 | Network access | Binds to `0.0.0.0:6333` — accessible on LAN by default |
 | Persisted path | `/qdrant/storage` only (named volume `kae-qdrant-data`) |
 
-Qdrant is fully optional. If unavailable, the agent runs entirely in-memory with no degradation to the core loop.
+Qdrant is optional in the sense that the engine still runs without it, but
+retrieval and persistence are unavailable and those failures are reported
+(collection verification fails at startup, and writes are not silently
+discarded). There is no in-memory vector fallback.
 
 ### Upgrading Qdrant
 
@@ -686,6 +695,64 @@ conflation.
 See `CONTAMINATION_FIX_PLAN.md` for the original contamination analysis;
 this section covers the case that analysis did not anticipate — contamination
 returning through the writer rather than the ingest path.
+
+---
+
+## Ingestion Writes and Embedding Space (issues #11 and #13)
+
+An ingestion that reports success must have actually stored the passages it
+claims, in the embedding space the collection expects. Two defects were closed:
+
+- **Silent partial ingestion.** The embed phase continued after embed errors,
+  discarded every `StoreChunk` error, and aggregated node provenance from
+  chunks that might never have persisted.
+- **Unchecked embedding space.** An existing collection was accepted on HTTP
+  200 without checking its vector size or distance, and search would happily
+  compare vectors from different models.
+
+What the engine does now:
+
+- **Embedding responses are validated** before use: one vector per input,
+  per-item `index` treated as authoritative (out-of-order responses are
+  reordered, duplicates and gaps are rejected), expected dimensions, finite
+  components, non-zero magnitude. Network, 429, 5xx and truncated responses are
+  retried with bounded backoff; 4xx is not.
+- **Writes are acknowledged and verified.** Chunks are upserted in batches of
+  20 with `wait=true`, and each batch is read back from Qdrant. Only verified
+  chunks become provenance for the topic node. The phase reports
+  `expected / embedded / written / verified / failed` with a
+  `complete | partial | failed` status.
+- **Retries are idempotent.** Chunk IDs are deterministic per
+  run/topic/index, so a retry replaces the same points and cannot duplicate or
+  drop previously stored evidence. Verified IDs are checkpointed under
+  `KAE_CHECKPOINT_DIR` (default `.kae-checkpoints/`) and resumed on the next
+  attempt.
+- **Incompatible spaces are refused.** Startup compares the collection's vector
+  size and distance with KAE's (`1536`, Cosine) and errors instead of writing;
+  `StoreChunks`, `SearchChunks` and `FindSimilarNodes` reject vectors of the
+  wrong size. `EMBEDDINGS_URL`, `EMBEDDINGS_KEY`, `EMBEDDINGS_MODEL` and
+  `EMBEDDINGS_DIM` are the configuration surface — there is no local hashing
+  fallback.
+
+Covered by failure-injection tests:
+
+```
+internal/embeddings/embedder_validation_test.go
+    short / reordered / duplicate-index responses, wrong dimension,
+    zero and non-finite vectors, 5xx retry, 4xx no-retry
+internal/store/write_hardening_test.go
+    wait acknowledgement, mid-batch 5xx retry, bounded attempts, readback
+internal/store/collection_config_test.go
+    matching collection, wrong size, wrong distance, named vectors, creation
+internal/agent/embed_test.go
+    full verification, partial batch failure, unreadable readback,
+    embedding-space refusal, checkpoint resume
+```
+
+**Scope note.** These tests use `httptest` fakes. They assert request shape and
+client behaviour, not a round trip against a live Qdrant. The audit in issue
+#13 (actual corpus counts, producer model per collection) still requires a
+read-only pass over the real deployment.
 
 ---
 

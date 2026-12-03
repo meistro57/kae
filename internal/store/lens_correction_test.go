@@ -38,6 +38,7 @@ func TestStoreChunkPreservesLensCorrection(t *testing.T) {
 		Text:           "lens correction text",
 		Source:         "kae-lens",
 		LensCorrection: true,
+		Vector:         unitVector(VectorDim),
 	}); err != nil {
 		t.Fatalf("StoreChunk: %v", err)
 	}
@@ -72,7 +73,7 @@ func TestSearchChunksReadsLensCorrection(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL)
-	chunks, err := c.SearchChunks([]float32{1, 0, 0}, 2, nil)
+	chunks, err := c.SearchChunks(unitVector(VectorDim), 2, nil)
 	if err != nil {
 		t.Fatalf("SearchChunks: %v", err)
 	}
@@ -93,4 +94,12 @@ func keysOf(m map[string]any) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// unitVector builds a valid embedding for the collection's dimension so store
+// validation (issue #11) does not reject provenance-only test payloads.
+func unitVector(dim int) []float32 {
+	v := make([]float32, dim)
+	v[0] = 1
+	return v
 }

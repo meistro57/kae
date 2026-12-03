@@ -148,15 +148,27 @@ func NewEngine(cfg *config.Config) *Engine {
 		})
 	}
 
+	// Embeddings can point at their own provider; otherwise they share the
+	// OpenRouter key, which is what every pre-existing config assumed.
+	embedKey := cfg.EmbeddingsKey
+	if embedKey == "" {
+		embedKey = cfg.OpenRouterKey
+	}
+
 	return &Engine{
-		cfg:           cfg,
-		graph:         graph.New(),
-		brain:         brain,
-		fast:          fast,
-		ens:           ens,
-		ctrl:          ctrl,
-		qdrant:        store.NewClient(cfg.QdrantURL),
-		embedder:      embeddings.NewEmbedder(cfg.OpenRouterKey),
+		cfg:    cfg,
+		graph:  graph.New(),
+		brain:  brain,
+		fast:   fast,
+		ens:    ens,
+		ctrl:   ctrl,
+		qdrant: store.NewClient(cfg.QdrantURL),
+		embedder: embeddings.NewEmbedderWithConfig(embeddings.Config{
+			APIKey:     embedKey,
+			URL:        cfg.EmbeddingsURL,
+			Model:      cfg.EmbeddingsModel,
+			Dimensions: cfg.EmbeddingsDim,
+		}),
 		events:        make(chan Event, 256),
 		runID:         runID,
 		citationQueue: make(chan []ingestion.SourceChunk, 32),
@@ -257,7 +269,13 @@ func (e *Engine) run() {
 
 func (e *Engine) runCycle(topic string) string {
 	chunks := e.ingestPhase(topic)
-	e.embedPhase(topic, chunks)
+	stats := e.embedPhase(topic, chunks)
+	e.emit(Event{Phase: PhaseEmbed, Focus: topic, OutputChunk: stats.Summary()})
+	if stats.Status == EmbedStatusFailed && stats.Err != nil {
+		// No verified evidence landed in Qdrant this cycle: surface it as an
+		// error rather than continuing as if ingestion had succeeded.
+		e.emit(Event{Phase: PhaseEmbed, Focus: topic, Err: stats.Err})
+	}
 	candidates := e.searchPhase(topic)
 	next := e.thinkPhase(topic, candidates)
 	e.scorePhase(topic, candidates)
@@ -470,116 +488,9 @@ doneDrain:
 
 	wg.Wait()
 
-	e.mu.Lock()
-	e.sources += len(allChunks)
-	e.mu.Unlock()
-
+	// e.sources counts verified chunks, not requested ones (issue #11); the
+	// embed phase adds only what Qdrant acknowledged and read back.
 	return allChunks
-}
-
-func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) {
-	e.emit(Event{Phase: PhaseEmbed, Focus: topic,
-		OutputChunk: fmt.Sprintf("Embedding %d chunks...", len(chunks))})
-
-	batchSize := 20
-	for i := 0; i < len(chunks); i += batchSize {
-		end := i + batchSize
-		if end > len(chunks) {
-			end = len(chunks)
-		}
-		batch := chunks[i:end]
-
-		texts := make([]string, len(batch))
-		sources := make([]string, len(batch))
-		for j, c := range batch {
-			texts[j] = c.Text
-			sources[j] = c.Source
-		}
-
-		vecs, err := e.embedder.EmbedBatch(texts)
-		if err != nil {
-			e.emit(Event{Phase: PhaseEmbed, OutputChunk: fmt.Sprintf("Embed error: %v", err)})
-			continue
-		}
-
-		// Classify semantic domains for this batch
-		domains := ingestion.ClassifyDomainBatch(texts, sources, e.fast)
-
-		for j, vec := range vecs {
-			chunkID := fmt.Sprintf("%s_%s_%d", e.runID, slugify(topic), i+j)
-			domain := ingestion.DomainResult{}
-			if j < len(domains) {
-				domain = domains[j]
-			}
-			_ = e.qdrant.StoreChunk(&store.Chunk{
-				ID:               chunkID,
-				Text:             batch[j].Text,
-				Source:           batch[j].Source,
-				RunTopic:         topic,
-				SemanticDomain:   domain.Domain,
-				DomainConfidence: domain.Confidence,
-				RunID:            e.runID,
-				Vector:           vec,
-			})
-		}
-	}
-
-	// KAE hardening (2026-11-28): carry this topic's source URLs + mean domain
-	// confidence onto the ingested node so the layer transition does not drop the
-	// receipt. A node (claim) with no source/confidence was the week's core
-	// failure, baked into this schema; aggregate from the full chunk set.
-	outSources := []string{}
-	seenURL := map[string]bool{}
-	for _, c := range chunks {
-		if c.Source == "" || seenURL[c.Source] {
-			continue
-		}
-		seenURL[c.Source] = true
-		outSources = append(outSources, c.Source)
-	}
-	outConf := 0.0
-	{
-		cTexts := make([]string, len(chunks))
-		cSrcs := make([]string, len(chunks))
-		for k, c := range chunks {
-			cTexts[k] = c.Text
-			cSrcs[k] = c.Source
-		}
-		class := ingestion.ClassifyDomainBatch(cTexts, cSrcs, e.fast)
-		sumC, nC := 0.0, 0
-		for _, d := range class {
-			if d.Confidence > 0 {
-				sumC += d.Confidence
-				nC++
-			}
-		}
-		if nC > 0 {
-			outConf = sumC / float64(nC)
-		}
-	}
-
-	topicVec, err := e.embedder.Embed(topic)
-	if err == nil {
-		e.graph.UpsertNode(&graph.Node{
-			ID:      slugify(topic),
-			Label:   topic,
-			Domain:  "ingested",
-			Weight:  1.0,
-			Sources: outSources,
-			Vector:  topicVec,
-		})
-		_ = e.qdrant.StoreNode(&store.NodeRecord{
-			ID:               fmt.Sprintf("%s_%s", e.runID, slugify(topic)),
-			Label:            topic,
-			Domain:           "ingested",
-			RunID:            e.runID,
-			Weight:           1.0,
-			Sources:          outSources,
-			DomainConfidence: outConf,
-			Cycle:            e.cycle,
-			Vector:           topicVec,
-		})
-	}
 }
 
 func (e *Engine) searchPhase(topic string) []*store.Chunk {
@@ -1056,17 +967,27 @@ func (e *Engine) Focus() string {
 	return e.focus
 }
 
+// syncNodesToQdrant persists graph nodes so later runs can compare against
+// them. Failures are reported instead of dropped (issue #11), but they do not
+// abort the run: the in-memory graph is still valid evidence for this cycle.
 func (e *Engine) syncNodesToQdrant() {
 	nodes := e.graph.AllNodes()
+	stored, failed := 0, 0
+	var firstErr error
+
 	for _, n := range nodes {
 		if len(n.Vector) == 0 {
 			vec, err := e.embedder.Embed(n.Label)
 			if err != nil {
+				failed++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("embed node %q: %w", n.Label, err)
+				}
 				continue
 			}
 			n.Vector = vec
 		}
-		_ = e.qdrant.StoreNode(&store.NodeRecord{
+		if err := e.qdrant.StoreNode(&store.NodeRecord{
 			ID:      fmt.Sprintf("%s_%s", e.runID, n.ID),
 			Label:   n.Label,
 			Domain:  n.Domain,
@@ -1076,7 +997,19 @@ func (e *Engine) syncNodesToQdrant() {
 			Anomaly: n.Anomaly,
 			Cycle:   e.cycle,
 			Vector:  n.Vector,
-		})
+		}); err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		stored++
+	}
+
+	if failed > 0 {
+		e.emit(Event{Phase: PhaseReport, OutputChunk: fmt.Sprintf(
+			"node sync: %d stored, %d failed: %v", stored, failed, firstErr)})
 	}
 }
 

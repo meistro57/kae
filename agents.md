@@ -33,29 +33,32 @@ Each cycle runs these phases in order:
 Runs once at startup. If no `-seed` flag is given, the brain model is asked to choose a foundational concept that maximally reconciles contradictions in human knowledge. Falls back to `"consciousness"` on empty response.
 
 ### 2. INGESTING
-Three external sources are queried for the current topic:
+Seven external sources are queried for the current topic:
 
 | Source | Implementation | What it provides |
 |--------|---------------|-----------------|
-| **Wikipedia** | `ingestion.WikiSummary` | Plain-text intro extract; real URL stored as node source |
-| **arxiv** | `ingestion.ArxivSearch` | Top 3 papers by relevance; abstracts + URLs stored |
-| **Project Gutenberg** | `ingestion.GutenbergSearch` | Up to 2 classical/ancient texts via Gutendex; metadata + excerpt stored |
+| **Wikipedia** | `ingestion.WikiSummary` | Plain-text intro extract; real URL stored as source |
+| **arxiv** | `ingestion.ArxivSearchMulti` | Papers per configured category (default 1 each); abstracts + URLs stored |
+| **Project Gutenberg** | `ingestion.GutenbergFetch` / `FetchBookText` | Up to 2 classical/ancient texts via Gutendex; metadata + excerpt stored |
+| **Semantic Scholar** | `ingestion.SemanticScholarSearch` | Up to 5 papers with `tl;dr` summaries |
+| **OpenAlex** | `ingestion.OpenAlexSearch` | Up to 5 scholarly works with concept tagging |
+| **CORE** | `ingestion.CoreSearch` | Up to 5 open-access full texts (silently skipped without `CORE_API_KEY`) |
+| **PubMed** | `ingestion.PubMedSearch` | Up to 5 biomedical/neuroscience abstracts |
 
-All three run sequentially. Any source that fails is silently skipped — the engine never aborts on a missing source.
+Chunks left by earlier citation crawls are drained from an in-process queue
+first. All sources then run in parallel; any source that fails emits its error
+and is skipped — the engine never aborts on a missing source.
 
-The fast model is then given all available source material and asked to supplement with what they omit or underweight: fringe research, ancient wisdom traditions, cross-domain philosophical implications, documented anomalies, and suppressed threads. If all external sources fail, the fast model generates a summary from scratch.
-
-The combined content is returned and passed into the THINKING phase. All source URLs are stored on the graph node (`domain=ingested`, `weight=1.0`) and asynchronously embedded into Qdrant.
+The combined content is returned and passed into the THINKING phase. Ingested chunks are embedded and written to Qdrant in verified batches; the topic's verified source URLs are stored on the graph node (`domain=ingested`, `weight=1.0`).
 
 **HTTP:** All ingestion sources share a single `*http.Client` with a 15-second timeout (`internal/ingestion/client.go`). No source can stall the engine.
 
 ### 3. THINKING
-The brain model (R1) receives:
+The brain model receives:
 - Current topic and graph summary
-- Semantically related concepts already in Qdrant (if available)
-- Ingested knowledge text from the current cycle (up to 3000 chars of Wikipedia + arxiv abstracts + Gutenberg excerpt + model supplement)
+- Up to 8 semantically related source passages retrieved from `kae_chunks` (current run only unless `--shared`)
 
-R1's `<think>` blocks are streamed live to the UI thinking panel. The model is prompted to return a structured response:
+`<think>` blocks are streamed live to the UI thinking panel. The model is prompted to return a structured response:
 
 ```
 CONNECTIONS: <concept1> | <concept2> | <concept3>
@@ -69,7 +72,7 @@ The structured response is parsed and applied to the graph:
 - Each connection becomes an `inferred` node (weight 0.5)
 - Edges are created (`connects_to`, confidence 0.7) — both endpoint node weights increase by the confidence value
 - Anomaly nodes are created only when R1 rates the anomaly ≥ 7/10 (`[ANOMALY] {description}`, weight scaled from score, `anomaly=true`)
-- All new nodes are asynchronously embedded and stored in Qdrant
+- All new nodes are embedded and stored in Qdrant after the cycle; failures are reported, not discarded
 
 ### 5. ANOMALY SCAN
 Queries the graph for all nodes flagged `anomaly=true` and emits the count to the UI.
@@ -112,20 +115,37 @@ In-memory, thread-safe. No persistence between runs (Qdrant provides cross-run v
 
 ## Vector Store (Qdrant)
 
-Optional. The engine degrades gracefully if Qdrant is unreachable.
+Qdrant provides vector memory. Collections are created on startup and their
+configuration is verified: an existing collection whose vector size or distance
+does not match KAE's is refused rather than silently reused (issue #13). The
+engine still runs if Qdrant is unreachable, but storage errors are now emitted
+instead of discarded (issue #11).
 
 | Detail | Value |
 |--------|-------|
-| Collection | `kae_nodes` |
-| Dimensions | 128 |
-| Distance | Cosine |
+| Collections | `kae_chunks` (source passages), `kae_nodes` (graph nodes), `kae_meta_graph` (cross-run concepts) |
+| Dimensions | 1536 (`store.VectorDim`, override with `EMBEDDINGS_DIM`) |
+| Distance | Cosine (verified on startup) |
 | Default URL | `http://localhost:6333` (override: `QDRANT_URL`) |
 
-**Embedding method:** local feature hashing — no external API. Each word is hashed to a dimension index and sign, accumulated and L2-normalised. Deterministic, zero cost.
+**Embedding method:** an OpenAI-compatible embeddings endpoint, default
+OpenRouter `openai/text-embedding-3-small` (`EMBEDDINGS_URL`,
+`EMBEDDINGS_KEY`, `EMBEDDINGS_MODEL`). There is no local feature-hashing
+fallback. Responses are validated for count, per-item index, dimensions,
+finite/non-zero components, and transient failures are retried with bounded
+backoff.
+
+**Write path per cycle:**
+- Ingested chunks are embedded in batches of 20, upserted with `wait=true`, and
+  read back from Qdrant before they count as evidence. A batch that cannot be
+  verified is reported as partial or failed rather than silently dropped.
+- Topic and graph nodes are embedded and stored after the chunk phase; store
+  errors are emitted with counts instead of discarded.
+- Progress is checkpointed per run/topic in `KAE_CHECKPOINT_DIR`
+  (default `.kae-checkpoints/`), so a retry skips batches already verified.
 
 **Usage per cycle:**
-- After node upsert → embed + store in Qdrant (async, best-effort)
-- Before R1 thinking → query Qdrant for 5 semantically similar existing nodes and inject as context
+- Before R1 thinking → query Qdrant for semantically similar existing nodes and inject as context (current run only unless `--shared`)
 
 **UI stats:** header shows `● qdrant  vectors: N` when connected, `○ qdrant offline` otherwise.
 
@@ -161,8 +181,13 @@ All config is loaded from environment variables or `.env`:
 
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
-| `OPENROUTER_API_KEY` | yes | — | LLM access |
+| `OPENROUTER_API_KEY` | yes | — | LLM access; also the default embeddings key |
+| `EMBEDDINGS_URL` | no | `https://openrouter.ai/api/v1/embeddings` | Full OpenAI-compatible embeddings endpoint |
+| `EMBEDDINGS_KEY` | no | `OPENROUTER_API_KEY` | Embeddings API key |
+| `EMBEDDINGS_MODEL` | no | `openai/text-embedding-3-small` | Embedding model |
+| `EMBEDDINGS_DIM` | no | `1536` | Expected vector size; must match the collection |
 | `QDRANT_URL` | no | `http://localhost:6333` | Vector store |
+| `KAE_CHECKPOINT_DIR` | no | `.kae-checkpoints` | Per-run embed/upsert checkpoints; empty disables |
 
 CLI flags override model and cycle settings at runtime. See `./kae --help`.
 
