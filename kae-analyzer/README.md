@@ -274,7 +274,9 @@ the query are excluded as self-matches — they prove storage, not retrieval.
 
 The report states its limits: a hand-written query set, hit-rate/MRR for those
 queries only, and a threshold that is a chosen bound rather than ground truth.
-It refuses to run on an empty collection.
+It also reports the separation margin (weakest positive top score minus
+strongest negative), which is more portable across models than an absolute
+threshold. It refuses to run on an empty collection.
 
 ## Architecture
 

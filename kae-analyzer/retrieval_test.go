@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,6 +116,12 @@ func TestRunRetrievalCheckScoresPositivesAndNegatives(t *testing.T) {
 	}
 	if report.NegativePass != 1 || report.NegativeMax != 0.2 {
 		t.Fatalf("negatives: pass=%d max=%v", report.NegativePass, report.NegativeMax)
+	}
+	if report.PositiveMinTop != 0.7 { // the weaker positive's top score
+		t.Fatalf("positive floor = %v, want 0.7", report.PositiveMinTop)
+	}
+	if math.Abs(report.SeparationMargin-0.5) > 1e-9 { // 0.7 - 0.2
+		t.Fatalf("margin = %v, want 0.5", report.SeparationMargin)
 	}
 	if report.Results[0].HitRank != 2 {
 		t.Fatalf("first positive rank = %d", report.Results[0].HitRank)

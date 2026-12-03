@@ -339,15 +339,13 @@ func runHeadless(eng *agent.Engine, cfg *config.Config) {
 			fmt.Fprintln(os.Stderr, ev.ReportLine)
 		}
 
-		// Check if graph is stable (end condition)
-		if ev.Phase == agent.PhaseStable {
-			fmt.Fprintln(os.Stderr, "Graph stabilized — run complete")
-			break
-		}
-
-		// Check max cycles
-		if cfg.MaxCycles > 0 && ev.GraphSnap.Cycles >= cfg.MaxCycles {
-			fmt.Fprintf(os.Stderr, "Reached max cycles (%d) — run complete\n", cfg.MaxCycles)
+		// The engine emits PhaseStable when it is done: max cycles reached or
+		// the graph stagnated. Do NOT stop on GraphSnap.Cycles >= max here —
+		// the snapshot increments at the start of a cycle, so that check ended
+		// the run during the first event of the final cycle and killed the
+		// ingestion before it could write anything.
+		if runComplete(ev) {
+			fmt.Fprintln(os.Stderr, "Run complete")
 			break
 		}
 	}
@@ -404,6 +402,13 @@ func saveGraph(eng *agent.Engine, path string) {
 	fmt.Println("graph snapshot saved:", path)
 }
 
+// runComplete reports whether the engine has finished. Completion is a phase,
+// not a cycle counter: GraphSnap.Cycles increments at the start of a cycle, so
+// treating `cycles >= max` as completion stops the run mid-cycle.
+func runComplete(ev agent.Event) bool {
+	return ev.Phase == agent.PhaseStable
+}
+
 // runDashboard runs the engine headless while streaming its events to a live
 // web dashboard over Server-Sent Events. The dashboard stays up for the whole
 // run; when the engine settles it closes the stream and returns so the caller
@@ -420,15 +425,14 @@ func runDashboard(eng *agent.Engine, cfg *config.Config, addr string) error {
 			broker.Close()
 			return ev.Err
 		}
-		if ev.Phase == agent.PhaseStable {
+		// Completion is signalled by PhaseStable. A cycle counter is not a
+		// completion signal: it increments before the cycle runs, so acting on
+		// it here stopped the dashboard as the final cycle began.
+		if runComplete(ev) {
 			broker.Close()
 			// Keep the server up briefly so a late-refreshing viewer still gets the
 			// index page, then allow main loop to continue.
 			time.Sleep(2 * time.Second)
-			return nil
-		}
-		if cfg.MaxCycles > 0 && ev.GraphSnap.Cycles >= cfg.MaxCycles {
-			broker.Close()
 			return nil
 		}
 	}

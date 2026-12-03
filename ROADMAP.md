@@ -1857,6 +1857,44 @@ Entries here record completed work that changed behaviour, with the receipt
 that lets anyone re-check it. Not a changelog of every commit — only changes
 that alter what the engine does or what its output means.
 
+### 2026-12-03 — First seeded run on the Gemini space (and a headless stop bug)
+
+**Defect found while running.** The first seeded run ingested nothing. Headless
+and dashboard loops treated `Snapshot.Cycles >= maxCycles` as completion, but
+the snapshot increments at the *start* of a cycle, so the loop broke on the first
+event of the final cycle and the process exited mid-ingestion. Completion is a
+phase, not a counter: both loops now stop only on `PhaseStable`, centralised in
+`runComplete` with a regression test (`main_test.go`).
+
+**Run.** One cycle seeded `ancient Greek philosophy`:
+`kae_chunks` 18 points from 11 sources, `kae_nodes` 5, `kae_meta_graph` 5 — all
+3072-dim Cosine, with `google/gemini-embedding-2` recorded on all 18 chunks.
+Meta-graph merged 5 concepts.
+
+**Repair plan.** `repair-plan --collection kae_chunks` scanned all 18 points:
+18 match the target, 0 selected, cost 0. No repair is needed.
+
+**Retrieval check.** Four independent positive questions hit their expected
+source at rank 1 (hit-rate 1.00, MRR 1.00). Of three unrelated negative
+questions, two scored below 0.50 and one reached 0.524 against an environmental
+ethics paper. The weakest positive scored 0.785; the separation margin is
++0.262. This model's cosine baseline is high even for unrelated text, so an
+absolute negative threshold is a weak test on its own — the margin is the
+portable number, and the report now prints both.
+
+**Receipt.**
+```
+main_test.go                                       PASS
+kae-analyzer/repair_plan_test.go                   PASS
+kae-analyzer/retrieval_test.go                     PASS
+Reports/qdrant_inventory_populated_2026-12-03.md   18 chunks / 5 nodes / 5 meta
+Reports/retrieval_check_2026-12-03.md              4/4 hit @1, margin +0.262
+```
+
+**Note on scope.** One cycle, one seed, seven hand-written queries. That is
+evidence the pipeline and the checks work in the new space, not a claim about
+corpus quality.
+
 ### 2026-12-03 — Issue #13: repair planning and retrieval checks
 
 **Gap.** The audit could describe a collection but not answer two questions:

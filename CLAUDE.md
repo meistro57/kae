@@ -104,6 +104,11 @@ cd kae-analyzer && go run . retrieval-check --collection kae_chunks --queries qu
 
 **Correction chunks** written back to `kae_chunks` carry `lens_correction: true` and `lens_processed: true`. They are permanently excluded from re-processing — `ClearProcessedFlags` skips them.
 
+**Runs stop on `PhaseStable`, never on a cycle counter.** `Snapshot.Cycles`
+increments at the start of a cycle, so treating `cycles >= max` as completion kills
+the final cycle before ingestion writes anything. `main.go` centralises this in
+`runComplete`.
+
 **Optimistic mark-processed**: Lens marks points `lens_processed=true` *before* reasoning starts to prevent duplicate batches. Double-processing is harmless; missed processing is not.
 
 **Ingestion writes are verified, not assumed**: the embed phase upserts with `wait=true`, reads each batch back from Qdrant, and counts expected/written/verified separately. Topic-node provenance comes only from verified chunks. Per-run progress is checkpointed under `KAE_CHECKPOINT_DIR` (default `.kae-checkpoints/`), and chunk IDs are deterministic per run/topic/index so retries replace rather than duplicate. Embedding responses are rejected if the count, indices, dimensions, finiteness or magnitude are wrong, and the engine refuses to write when its embedding dimensions differ from the collection's. New chunks record `embedding_model`/`embedding_dims`/`embedding_space`; old points have no producer model and `kae-analyzer audit` reports that as unknown.

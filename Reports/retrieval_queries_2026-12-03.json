@@ -1,0 +1,15 @@
+{
+  "queries": [
+    {"query": "How did ancient Greek thinkers approach the relationship between language and reality?",
+     "expected_sources": ["j.1746-8361.1977.tb01293.x"], "kind": "positive"},
+    {"query": "What did Greek philosophers think about pleasure?",
+     "expected_sources": ["cbo9780511667510"], "kind": "positive"},
+    {"query": "What role did hope play in ancient Greek ethics?",
+     "expected_sources": ["978-3-030-46489-9_1"], "kind": "positive"},
+    {"query": "How is dietetics connected to ancient Greek medicine?",
+     "expected_sources": ["pubmed.ncbi.nlm.nih.gov/11464226"], "kind": "positive"},
+    {"query": "How do modern JavaScript bundlers handle tree shaking?", "kind": "negative"},
+    {"query": "What is the boiling point of liquid nitrogen at sea level?", "kind": "negative"},
+    {"query": "How do I configure a PostgreSQL replication slot?", "kind": "negative"}
+  ]
+}

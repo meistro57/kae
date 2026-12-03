@@ -785,10 +785,19 @@ export the affected points with a SHA-256 as rollback material. It never writes.
 negatives and counterexamples, excludes self-matches, and states its confidence
 limits.
 
-**Remaining for issue #13.** Both tools need a populated collection to exercise:
-the retrieval check refuses to run on the current empty corpus, and no repair
-has been applied. Executing a repair remains subject to measured need and
-approval, per the issue.
+**Executed on 2026-12-03** after one seeded run (`ancient Greek philosophy`)
+populated the fresh space: 18 chunks from 11 sources, 5 nodes, 5 meta concepts,
+all 3072-dim with `google/gemini-embedding-2` recorded on every chunk.
+`repair-plan` selected 0 points. `retrieval-check` hit 4/4 independent positives
+at rank 1 (MRR 1.00) and put 2 of 3 unrelated negatives below 0.50; the weakest
+positive scored 0.785 against a negative ceiling of 0.524 (margin +0.262).
+That margin is the useful signal — absolute cosine values from this model are
+high even for unrelated text, so a fixed negative threshold needs calibration.
+
+Reports: `Reports/qdrant_inventory_populated_2026-12-03.md`,
+`Reports/retrieval_check_2026-12-03.md`, queries in
+`Reports/retrieval_queries_2026-12-03.json`. Applying a repair remains subject
+to measured need and approval; none was needed here.
 
 **Scope note.** The Go tests use `httptest` fakes: they assert request shape and
 client behaviour, not a round trip against a live Qdrant. The audit is the

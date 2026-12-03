@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"sort"
@@ -65,6 +66,8 @@ type retrievalReport struct {
 	MRR               float64       `json:"mrr"`
 	NegativePass      int           `json:"negative_pass"`
 	NegativeMax       float64       `json:"negative_max_score"`
+	PositiveMinTop    float64       `json:"positive_min_top_score"`
+	SeparationMargin  float64       `json:"separation_margin"`
 	Results           []queryResult `json:"results"`
 	Warnings          []string      `json:"warnings"`
 	GeneratedAt       time.Time     `json:"generated_at"`
@@ -245,6 +248,7 @@ func runRetrievalCheck(collection string, queries []retrievalQuery, top int, neg
 	}
 
 	sumRR := 0.0
+	positiveMin := math.MaxFloat64
 	for i, q := range queries {
 		res := queryResult{Query: q.Query, Kind: q.Kind}
 
@@ -264,6 +268,9 @@ func runRetrievalCheck(collection string, queries []retrievalQuery, top int, neg
 		switch q.Kind {
 		case "positive":
 			report.Positives++
+			if res.TopScore > 0 && res.TopScore < positiveMin {
+				positiveMin = res.TopScore
+			}
 			res.HitRank = firstExpectedRank(hits, q.ExpectedSources)
 			if res.HitRank > 0 {
 				report.Hits++
@@ -285,6 +292,14 @@ func runRetrievalCheck(collection string, queries []retrievalQuery, top int, neg
 	if report.Positives > 0 {
 		report.HitRate = float64(report.Hits) / float64(report.Positives)
 		report.MRR = sumRR / float64(report.Positives)
+	}
+	if report.Positives > 0 && positiveMin < math.MaxFloat64 {
+		report.PositiveMinTop = positiveMin
+	}
+	if report.Positives > 0 && report.Negatives > 0 {
+		// A single comparable number: how far the weakest positive sits above
+		// the strongest negative. Absolute cosine values are model-specific.
+		report.SeparationMargin = report.PositiveMinTop - report.NegativeMax
 	}
 	if report.Negatives == 0 {
 		report.Warnings = append(report.Warnings, "no negative queries: precision against unrelated text was not tested")
@@ -534,10 +549,14 @@ func renderRetrievalReport(r *retrievalReport) string {
 		fmt.Fprintf(&b, "**Negative queries:** %d/%d below %.2f (max score %.3f)\n",
 			r.NegativePass, r.Negatives, r.NegativeThreshold, r.NegativeMax)
 	}
+	if r.Positives > 0 && r.Negatives > 0 {
+		fmt.Fprintf(&b, "**Separation:** weakest positive top score %.3f vs strongest negative %.3f (margin %+.3f)\n",
+			r.PositiveMinTop, r.NegativeMax, r.SeparationMargin)
+	}
 	b.WriteString("\n## Limits\n\n")
 	b.WriteString("- The query set is hand-written for this check. Hit-rate and MRR describe these queries, not the corpus.\n")
 	fmt.Fprintf(&b, "- A positive hit means an expected source substring appeared in the top %d; it does not prove the passage answers the question.\n", r.Top)
-	fmt.Fprintf(&b, "- Negatives pass by score threshold (%.2f), which is a chosen bound, not ground truth.\n", r.NegativeThreshold)
+	fmt.Fprintf(&b, "- Negatives pass by score threshold (%.2f), which is a chosen bound, not ground truth. Absolute cosine values are model-specific; the separation margin above is the more portable signal.\n", r.NegativeThreshold)
 	b.WriteString("- Self-matching passages (stored text identical to the query) are excluded; they prove storage, not retrieval.\n")
 	b.WriteString("- No claim is made about coverage outside this query set or about sources that never appear.\n")
 	if len(r.Warnings) > 0 {

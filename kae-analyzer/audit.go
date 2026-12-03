@@ -639,6 +639,7 @@ func renderAuditMarkdown(r *auditReport) string {
 	b.WriteString("## Limits\n\n")
 	b.WriteString("- Producer model is reported only when recorded in the payload. Points written before the manifest was added have no recorded model; this audit does not guess one.\n")
 	b.WriteString("- Source versions are not recorded: the payload has a `source` URL/title but no version or content hash, so repeated sources cannot be distinguished by revision (issue #12).\n")
+	b.WriteString("- Provenance joins are limited to `source` and `run_id`: there is no stable source identity shared by chunks and nodes, so a source-to-graph join is approximate (issue #12).\n")
 	b.WriteString("- Payload coverage, duplicates and vector checks are computed over the sample. Collections larger than the sample have unmeasured tails.\n")
 	b.WriteString("- No retrieval-quality conclusion is drawn here. Cosine similarity within one space is not evidence that the corpus answers a question.\n")
 	return b.String()
