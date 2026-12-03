@@ -61,18 +61,22 @@ type collectionAudit struct {
 	PayloadKeys map[string]int
 	UnknownKeys []string
 
-	UniqueSources     int
-	MissingSource     int
-	MissingText       int
-	MissingRunID      int
-	DuplicatePairs    int
-	DuplicateSameRun  int
-	DuplicateCrossRun int
-	LensCorrections   int
-	UniqueRuns        int
-	UniqueLabels      int
-	UniqueConcepts    int
-	Attractors        int
+	UniqueSources      int
+	MissingSource      int
+	MissingText        int
+	MissingRunID       int
+	DuplicatePairs     int
+	DuplicateSameRun   int
+	DuplicateCrossRun  int
+	MissingEvidenceID  int
+	MissingSourceID    int
+	ChunkCountMismatch int
+	ChunkCountSources  int
+	LensCorrections    int
+	UniqueRuns         int
+	UniqueLabels       int
+	UniqueConcepts     int
+	Attractors         int
 
 	Errors []string
 }
@@ -94,9 +98,14 @@ var auditKnownFields = map[string]bool{
 	"domain_confidence": true, "run_id": true, "lens_correction": true,
 	"lens_processed": true, "embedding_model": true, "embedding_dims": true,
 	"embedding_space": true, "producer": true,
+	// provenance (issue #12)
+	"chunk_id": true, "point_id": true, "source_id": true, "source_native_id": true,
+	"source_version": true, "coverage": true, "content_kind": true, "rights": true,
+	"locator": true, "content_hash": true, "evidence_id": true, "extractor": true,
+	"chunker": true, "chunk_index": true, "chunk_count": true,
 	// kae_nodes
 	"label": true, "domain": true, "weight": true, "anomaly": true,
-	"sources": true, "cycle": true, "notes": true,
+	"sources": true, "cycle": true, "notes": true, "origin": true, "evidence_ids": true,
 	// kae_meta_graph
 	"concept": true, "first_seen": true, "total_weight": true, "avg_anomaly": true,
 	"domains": true, "is_attractor": true, "occurrence_count": true,
@@ -305,6 +314,9 @@ func auditCollection(name string, sample int) *collectionAudit {
 
 	sources := map[string]bool{}
 	runs := map[string]bool{}
+	// source occurrence -> actual points, expected chunk count
+	chunkGroups := map[string]int{}
+	chunkExpected := map[string]int{}
 	labels := map[string]bool{}
 	concepts := map[string]bool{}
 	pairs := map[string]map[string]bool{} // source+text -> run ids
@@ -347,8 +359,22 @@ func auditCollection(name string, sample int) *collectionAudit {
 				ca.MissingRunID++
 			}
 			rid := stringField(payload, "run_id")
+			if stringField(payload, "source_id") == "" {
+				ca.MissingSourceID++
+			}
+			evidenceID := stringField(payload, "evidence_id")
+			if evidenceID == "" {
+				ca.MissingEvidenceID++
+			}
 			if src != "" && text != "" {
-				key := src + "\x00" + text
+				key := evidenceID
+				if key != "" {
+					key = "ev:" + key
+				} else {
+					// Old records have no stable evidence identity; fall back to
+					// source+text and report that identity is missing.
+					key = "src:" + src + "\x00" + text
+				}
 				seenIn, ok := pairs[key]
 				if !ok {
 					pairs[key] = map[string]bool{rid: true}
@@ -367,6 +393,15 @@ func auditCollection(name string, sample int) *collectionAudit {
 			}
 			if rid != "" {
 				runs[rid] = true
+			}
+			sid := stringField(payload, "source_id")
+			chCount := intField(payload, "chunk_count")
+			if sid != "" && chCount > 0 {
+				key := sid + "|" + rid
+				chunkGroups[key]++
+				if chCount > chunkExpected[key] {
+					chunkExpected[key] = chCount
+				}
 			}
 		case "node":
 			if label := stringField(payload, "label"); label != "" {
@@ -389,6 +424,12 @@ func auditCollection(name string, sample int) *collectionAudit {
 	ca.UniqueRuns = len(runs)
 	ca.UniqueLabels = len(labels)
 	ca.UniqueConcepts = len(concepts)
+	ca.ChunkCountSources = len(chunkGroups)
+	for key, actual := range chunkGroups {
+		if expected := chunkExpected[key]; expected > 0 && actual != expected {
+			ca.ChunkCountMismatch++
+		}
+	}
 	ca.UnknownKeys = sortedKeys(unknown)
 	return ca
 }
@@ -611,8 +652,14 @@ func renderAuditMarkdown(r *auditReport) string {
 
 		if c.Kinds["chunk"] > 0 {
 			fmt.Fprintf(&b, "| Unique sources | %d |\n", c.UniqueSources)
-			fmt.Fprintf(&b, "| Duplicate source+text pairs | %d (%d same-run, %d cross-run) |\n",
+			fmt.Fprintf(&b, "| Duplicate passages (evidence_id) | %d (%d same-run, %d cross-run) |\n",
 				c.DuplicatePairs, c.DuplicateSameRun, c.DuplicateCrossRun)
+			fmt.Fprintf(&b, "| Points without evidence_id | %d |\n", c.MissingEvidenceID)
+			fmt.Fprintf(&b, "| Points without source_id | %d |\n", c.MissingSourceID)
+			if c.ChunkCountSources > 0 {
+				fmt.Fprintf(&b, "| Sources with chunk-count mismatch | %d of %d |\n",
+					c.ChunkCountMismatch, c.ChunkCountSources)
+			}
 			fmt.Fprintf(&b, "| Missing source | %d |\n", c.MissingSource)
 			fmt.Fprintf(&b, "| Missing text | %d |\n", c.MissingText)
 			fmt.Fprintf(&b, "| Missing run_id | %d |\n", c.MissingRunID)
@@ -638,8 +685,8 @@ func renderAuditMarkdown(r *auditReport) string {
 
 	b.WriteString("## Limits\n\n")
 	b.WriteString("- Producer model is reported only when recorded in the payload. Points written before the manifest was added have no recorded model; this audit does not guess one.\n")
-	b.WriteString("- Source versions are not recorded: the payload has a `source` URL/title but no version or content hash, so repeated sources cannot be distinguished by revision (issue #12).\n")
-	b.WriteString("- Provenance joins are limited to `source` and `run_id`: there is no stable source identity shared by chunks and nodes, so a source-to-graph join is approximate (issue #12).\n")
+	b.WriteString("- Source versions are recorded only when the extractor knows one. Most sources expose no revision, so those points carry no `source_version` and revisions cannot be distinguished (issue #12).\n")
+	b.WriteString("- Provenance joins: new nodes/edges record `evidence_ids` (stored point IDs). Older nodes have none, so historical joins still rely on `source` and `run_id` (issue #12).\n")
 	b.WriteString("- Payload coverage, duplicates and vector checks are computed over the sample. Collections larger than the sample have unmeasured tails.\n")
 	b.WriteString("- No retrieval-quality conclusion is drawn here. Cosine similarity within one space is not evidence that the corpus answers a question.\n")
 	return b.String()

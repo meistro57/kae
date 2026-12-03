@@ -87,6 +87,8 @@ func (w *Writer) Write(ctx context.Context, findings []*collections.LensFinding)
 			"batch_id":        qdrant.NewValueString(f.BatchID),
 			"created_at":      qdrant.NewValueInt(f.CreatedAt),
 			"reviewed":        qdrant.NewValueBool(f.Reviewed),
+			// Findings are model interpretation, not primary text (issue #12).
+			"origin": qdrant.NewValueString("derived"),
 			"source_point_ids": {
 				Kind: &qdrant.Value_ListValue{
 					ListValue: &qdrant.ListValue{Values: sourceIDValues},

@@ -123,6 +123,8 @@ This is the primary persistence boundary. After this write, the chunk is visible
 
 A write counts only when Qdrant acknowledges `completed` (not merely `acknowledged`) *and* the points read back. `embedPhase` reports expected/embedded/written/verified/failed with `complete|partial|failed` status; only verified chunks feed node provenance. Chunk IDs are deterministic per run/topic/index, so retries replace rather than duplicate, and verified IDs are checkpointed under `KAE_CHECKPOINT_DIR` (default `.kae-checkpoints/`). Any migrated worker must preserve these semantics rather than re-introducing fire-and-forget writes.
 
+Identity is separate from occurrence: `chunk_id`/`point_id` identify this run's point, while `source_id`/`content_hash`/`evidence_id` identify the passage across runs. The graph records `origin` and the `evidence_ids` it cites, so a migrated worker must not drop these fields or merge run history when the same source is ingested again.
+
 **Key invariant (from CLAUDE.md):** Always use `qdrantclient.PointIDStr(id)` — never `id.GetUuid()` — when extracting IDs. `kae_chunks` uses uint64 numeric IDs; `GetUuid()` returns `""` for them.
 
 #### Stage 6 — In-Memory Graph + Node Storage
@@ -206,6 +208,18 @@ The Lens Synthesizer and Reasoner are **pipeline-stage work** (stays in Go or a 
 | `embedding_model` | string | Producer model recorded with the vector (new writes only; older points have none) |
 | `embedding_dims` | int | Vector size recorded with the vector |
 | `embedding_space` | string | Compact identity: `model:dimensions:distance:version` |
+| `chunk_id` / `point_id` | string / uint64 | Run occurrence and the Qdrant point ID it maps to |
+| `source_id` | string | Canonical document identity (normalised URL or title hash) |
+| `source_native_id` | string | Publisher ID when known (arXiv ID, PMID, DOI, Gutenberg ID) |
+| `source_version` | string | Revision when the source exposes one; absent = unknown |
+| `content_hash` | string | SHA-256 of the normalised chunk text |
+| `evidence_id` | string | Stable passage identity across runs |
+| `locator` | string | `chunk i/n`; no page number is invented |
+| `chunk_index` / `chunk_count` | int | Position and the chunker's expected count |
+| `coverage` | string | `abstract_only` / `full_text` / `partial` / `unknown` |
+| `content_kind` | string | `primary_text` / `abstract` / `generated_summary` / `unknown` |
+| `rights` | string | Licence when known; absent = unknown |
+| `extractor` / `chunker` | string | Extractor and chunker revisions |
 
 Vector: 3072-dim, Cosine distance (verified on startup; a mismatch is refused). IDs: uint64 FNV-1a hash of the deterministic chunk ID string (`<run_id>_<slug(topic)>_<index>`).
 
@@ -222,6 +236,10 @@ Filters in use: `lens_processed != true` (Lens watcher); `lens_correction != tru
 | `anomaly` | bool | Flagged anomalous by contradiction scoring |
 | `sources` | []string | Citation URLs |
 | `cycle` | int | Engine cycle this node first appeared in |
+| `origin` | string | `primary` (evidence-bearing) or `derived` (interpretation) |
+| `evidence_ids` | []string | Stored Qdrant point IDs backing the claim |
+| `domain_confidence` | float64 | Mean confidence of the source chunks |
+| `embedding_model` / `embedding_dims` / `embedding_space` | | Embedding-space manifest for the node vector |
 
 Vector: 3072-dim, Cosine. IDs: hash-based uint64 from label.
 

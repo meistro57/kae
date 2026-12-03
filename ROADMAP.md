@@ -1857,6 +1857,49 @@ Entries here record completed work that changed behaviour, with the receipt
 that lets anyone re-check it. Not a changelog of every commit — only changes
 that alter what the engine does or what its output means.
 
+### 2026-12-03 — Issue #12: source identity and graph provenance (v1.1.0)
+
+**Defect.** A chunk had a URL/title and a run-scoped point ID and nothing else.
+The same passage ingested in two runs was two unrelated records; the graph cited
+source URLs but not stored evidence; and there was no way to tell a source
+revision from a repeat or an interpretation from primary text.
+
+**Fix.** `internal/ingestion/identity.go` derives a canonical `source_id`
+(normalised URL, or title when no URL exists), a whitespace-insensitive
+`content_hash`, and an `evidence_id` from source + hash + chunk index. Chunks
+carry `source_native_id`, `source_version` (arXiv `vN` when present), a
+`chunk i/n` locator, `chunk_index`/`chunk_count`, coverage, content kind, rights,
+and extractor/chunker revisions. The point ID remains the run occurrence, so a
+repeat is measurable rather than merged. Graph nodes record `origin`
+(`primary`/`derived`) and `evidence_ids`; edges inherit the union of their
+endpoints' evidence; Lens findings are marked `origin: derived`. The audit
+reports identity coverage, duplicates by `evidence_id`, and a per-source
+reconciliation of stored points against `chunk_count`.
+
+**Live results** after five seeded cycles: 85 chunks from 33 sources, all with
+`source_id`/`evidence_id` where written after the change; repeating the same
+seed produced **18 cross-run duplicate passages** with identical evidence IDs,
+all preserved; 34 points written before the change are reported as
+`without evidence_id` and were not rewritten; 0 chunk-count mismatches across 33
+source occurrences. Nodes on the live graph show `origin=primary` with 15–18
+evidence point IDs and `origin=derived` with 2–10.
+
+**Receipt.**
+```
+internal/ingestion/identity_test.go               PASS
+internal/store/identity_test.go                   PASS
+internal/graph/evidence_test.go                   PASS
+internal/agent/embed_test.go                      PASS (identity reaches payload)
+kae-analyzer/audit_test.go                        PASS (identity coverage, duplicates)
+Reports/qdrant_inventory_populated_2026-12-03.md  identity + duplicate metrics
+```
+
+**Scope limits.** Locators are chunk positions only; no page or character
+offsets are recorded because no source exposes them here. Most sources provide
+no revision, so `source_version` is empty (unknown) for them. Historical points
+are reported, not repaired. No deduplication was performed — duplicates are
+counted by design.
+
 ### 2026-12-03 — First seeded run on the Gemini space (and a headless stop bug)
 
 **Defect found while running.** The first seeded run ingested nothing. Headless

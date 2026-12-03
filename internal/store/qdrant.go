@@ -114,7 +114,28 @@ type Chunk struct {
 	EmbeddingModel string
 	EmbeddingDims  int
 	EmbeddingSpace string // compact identity: model:dimensions:distance:version
+
+	// Provenance (issue #12). ChunkID/PointID identify this run occurrence;
+	// the remaining fields identify the evidence independently of the run.
+	ChunkID        string
+	PointID        uint64
+	SourceID       string
+	SourceNativeID string
+	SourceVersion  string
+	Coverage       string
+	ContentKind    string
+	Rights         string
+	Locator        string
+	ChunkIndex     int
+	ChunkCount     int
+	ContentHash    string
+	EvidenceID     string
+	Extractor      string
+	Chunker        string
 }
+
+// PointIDOf returns the Qdrant point ID used for a deterministic chunk ID.
+func PointIDOf(id string) uint64 { return pointID(id) }
 
 // StoreChunk upserts a text chunk with its embedding.
 func (c *Client) StoreChunk(chunk *Chunk) error {
@@ -151,6 +172,28 @@ func (c *Client) StoreChunks(chunks []*Chunk) error {
 			"domain_confidence": chunk.DomainConfidence,
 			"run_id":            chunk.RunID,
 			"lens_correction":   chunk.LensCorrection,
+			"chunk_id":          chunk.ID,
+			"point_id":          pointID(chunk.ID),
+		}
+		putIfSet := func(key, value string) {
+			if value != "" {
+				payload[key] = value
+			}
+		}
+		putIfSet("source_id", chunk.SourceID)
+		putIfSet("source_native_id", chunk.SourceNativeID)
+		putIfSet("source_version", chunk.SourceVersion)
+		putIfSet("coverage", chunk.Coverage)
+		putIfSet("content_kind", chunk.ContentKind)
+		putIfSet("rights", chunk.Rights)
+		putIfSet("locator", chunk.Locator)
+		putIfSet("content_hash", chunk.ContentHash)
+		putIfSet("evidence_id", chunk.EvidenceID)
+		putIfSet("extractor", chunk.Extractor)
+		putIfSet("chunker", chunk.Chunker)
+		if chunk.ChunkCount > 0 {
+			payload["chunk_index"] = chunk.ChunkIndex
+			payload["chunk_count"] = chunk.ChunkCount
 		}
 		// Only record a manifest when the caller knows it; an empty value is
 		// an honest "unknown", not a space name.
@@ -310,6 +353,21 @@ func (c *Client) SearchChunks(vector []float32, topK int, filter map[string]any)
 			EmbeddingModel:   strVal(r.Payload, "embedding_model"),
 			EmbeddingDims:    intVal(r.Payload, "embedding_dims"),
 			EmbeddingSpace:   strVal(r.Payload, "embedding_space"),
+			ChunkID:          strVal(r.Payload, "chunk_id"),
+			PointID:          uint64(intVal(r.Payload, "point_id")),
+			SourceID:         strVal(r.Payload, "source_id"),
+			SourceNativeID:   strVal(r.Payload, "source_native_id"),
+			SourceVersion:    strVal(r.Payload, "source_version"),
+			Coverage:         strVal(r.Payload, "coverage"),
+			ContentKind:      strVal(r.Payload, "content_kind"),
+			Rights:           strVal(r.Payload, "rights"),
+			Locator:          strVal(r.Payload, "locator"),
+			ChunkIndex:       intVal(r.Payload, "chunk_index"),
+			ChunkCount:       intVal(r.Payload, "chunk_count"),
+			ContentHash:      strVal(r.Payload, "content_hash"),
+			EvidenceID:       strVal(r.Payload, "evidence_id"),
+			Extractor:        strVal(r.Payload, "extractor"),
+			Chunker:          strVal(r.Payload, "chunker"),
 		})
 	}
 	return chunks, nil
@@ -329,6 +387,14 @@ type NodeRecord struct {
 	DomainConfidence float64 // carried up from the source chunk (KAE hardening: receipts must survive the layer)
 	Cycle            int
 	Vector           []float32 // embedding of the node label
+	// Provenance (issue #12): primary vs derived, and the stored point IDs
+	// that back the claim.
+	Origin      string
+	EvidenceIDs []string
+	// Embedding-space manifest for the node vector (issue #13).
+	EmbeddingModel string
+	EmbeddingDims  int
+	EmbeddingSpace string
 }
 
 // StoreNode persists a graph node with its embedding for cross-run comparison.
@@ -347,6 +413,21 @@ func (c *Client) StoreNode(node *NodeRecord) error {
 	}
 	if node.DomainConfidence > 0 {
 		payload["domain_confidence"] = node.DomainConfidence
+	}
+	if node.Origin != "" {
+		payload["origin"] = node.Origin
+	}
+	if len(node.EvidenceIDs) > 0 {
+		payload["evidence_ids"] = node.EvidenceIDs
+	}
+	if node.EmbeddingModel != "" {
+		payload["embedding_model"] = node.EmbeddingModel
+	}
+	if node.EmbeddingDims > 0 {
+		payload["embedding_dims"] = node.EmbeddingDims
+	}
+	if node.EmbeddingSpace != "" {
+		payload["embedding_space"] = node.EmbeddingSpace
 	}
 	point := map[string]any{
 		"id":      pointID(node.ID),
@@ -395,13 +476,15 @@ func (c *Client) FindSimilarNodes(vector []float32, topK int, excludeRunID strin
 	nodes := make([]*NodeRecord, 0, len(result.Result))
 	for _, r := range result.Result {
 		nodes = append(nodes, &NodeRecord{
-			ID:      fmt.Sprintf("%v", r.ID),
-			Label:   strVal(r.Payload, "label"),
-			Domain:  strVal(r.Payload, "domain"),
-			RunID:   strVal(r.Payload, "run_id"),
-			Weight:  floatVal(r.Payload, "weight"),
-			Anomaly: boolVal(r.Payload, "anomaly"),
-			Cycle:   intVal(r.Payload, "cycle"),
+			ID:          fmt.Sprintf("%v", r.ID),
+			Label:       strVal(r.Payload, "label"),
+			Domain:      strVal(r.Payload, "domain"),
+			RunID:       strVal(r.Payload, "run_id"),
+			Weight:      floatVal(r.Payload, "weight"),
+			Anomaly:     boolVal(r.Payload, "anomaly"),
+			Cycle:       intVal(r.Payload, "cycle"),
+			Origin:      strVal(r.Payload, "origin"),
+			EvidenceIDs: strSlice(r.Payload, "evidence_ids"),
 		})
 	}
 	return nodes, nil
@@ -670,6 +753,20 @@ func intVal(m map[string]any, k string) int {
 		}
 	}
 	return 0
+}
+
+func strSlice(m map[string]any, k string) []string {
+	raw, ok := m[k].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func boolVal(m map[string]any, k string) bool {

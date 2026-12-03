@@ -56,6 +56,7 @@ func auditPoints(size int) []map[string]any {
 			"payload": map[string]any{
 				"text": "A", "source": "s1", "run_id": "r1",
 				"embedding_model": "test/model",
+				"source_id":       "src_1", "evidence_id": "ev_1",
 			},
 		},
 		{
@@ -63,6 +64,7 @@ func auditPoints(size int) []map[string]any {
 			"vector": vec(size, 1),
 			"payload": map[string]any{
 				"text": "A", "source": "s1", "run_id": "r1",
+				"source_id": "src_1", "evidence_id": "ev_1",
 			},
 		},
 		{
@@ -70,6 +72,7 @@ func auditPoints(size int) []map[string]any {
 			"vector": vec(size, 1),
 			"payload": map[string]any{
 				"text": "A", "source": "s1", "run_id": "r2",
+				"source_id": "src_1", "evidence_id": "ev_1",
 			},
 		},
 		{
@@ -125,6 +128,10 @@ func TestAuditMeasuresChunkCorpus(t *testing.T) {
 	if c.DuplicatePairs != 2 || c.DuplicateSameRun != 1 || c.DuplicateCrossRun != 1 {
 		t.Fatalf("duplicates: total=%d same=%d cross=%d",
 			c.DuplicatePairs, c.DuplicateSameRun, c.DuplicateCrossRun)
+	}
+	if c.MissingEvidenceID != 1 || c.MissingSourceID != 1 {
+		t.Fatalf("identity coverage: missing evidence_id=%d source_id=%d",
+			c.MissingEvidenceID, c.MissingSourceID)
 	}
 	if c.LensCorrections != 1 {
 		t.Fatalf("lens corrections = %d", c.LensCorrections)
@@ -212,5 +219,34 @@ func TestAuditUnreachableServerIsReportedNotFatal(t *testing.T) {
 	}
 	if len(report.Collections) != 1 || len(report.Collections[0].Errors) == 0 {
 		t.Fatalf("expected a recorded collection error, got %+v", report.Collections)
+	}
+}
+
+func TestAuditReconcilesSourceChunkCounts(t *testing.T) {
+	fx := auditFixture{count: 2, size: 3, points: []map[string]any{
+		{"id": 1, "vector": vec(3, 1), "payload": map[string]any{
+			"text": "a", "source": "s1", "run_id": "r1",
+			"source_id": "src_1", "evidence_id": "ev_1", "chunk_index": 0, "chunk_count": 3,
+		}},
+		{"id": 2, "vector": vec(3, 1), "payload": map[string]any{
+			"text": "b", "source": "s1", "run_id": "r1",
+			"source_id": "src_1", "evidence_id": "ev_2", "chunk_index": 1, "chunk_count": 3,
+		}},
+	}}
+	srv := fx.server(t)
+	defer srv.Close()
+
+	old := qdrantURL
+	qdrantURL = srv.URL
+	defer func() { qdrantURL = old }()
+
+	report, err := runAudit([]string{"kae_chunks"}, 100)
+	if err != nil {
+		t.Fatalf("runAudit: %v", err)
+	}
+	c := report.Collections[0]
+	if c.ChunkCountSources != 1 || c.ChunkCountMismatch != 1 {
+		t.Fatalf("chunk-count reconciliation: sources=%d mismatches=%d, want 1/1",
+			c.ChunkCountSources, c.ChunkCountMismatch)
 	}
 }

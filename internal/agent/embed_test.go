@@ -43,6 +43,7 @@ func (s stubProvider) ModelName() string { return "stub" }
 type fakeQdrant struct {
 	mu         sync.Mutex
 	stored     map[uint64]bool
+	payloads   []map[string]any
 	writeCalls int
 	failWrites int  // fail this many write calls, starting with the second
 	dropWrites bool // acknowledge writes without storing anything
@@ -68,7 +69,8 @@ func (f *fakeQdrant) handler() http.HandlerFunc {
 			}
 			var payload struct {
 				Points []struct {
-					ID any `json:"id"`
+					ID      any            `json:"id"`
+					Payload map[string]any `json:"payload"`
 				} `json:"points"`
 			}
 			body, _ := io.ReadAll(r.Body)
@@ -82,6 +84,9 @@ func (f *fakeQdrant) handler() http.HandlerFunc {
 				for _, p := range payload.Points {
 					f.stored[toUint(p.ID)] = true
 				}
+			}
+			for _, p := range payload.Points {
+				f.payloads = append(f.payloads, p.Payload)
 			}
 			_, _ = w.Write([]byte(`{"status":"ok","result":{"status":"completed"}}`))
 
@@ -180,15 +185,20 @@ func newTestEngine(t *testing.T, qdrantURL, embedURL string, dims int) *Engine {
 }
 
 func sourceChunks(n int) []ingestion.SourceChunk {
-	chunks := make([]ingestion.SourceChunk, n)
-	for i := range chunks {
-		chunks[i] = ingestion.SourceChunk{
-			Text:     fmt.Sprintf("passage %d", i),
-			Source:   fmt.Sprintf("https://example.org/%d", i),
-			RunTopic: "test",
-		}
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("passage %d", i)
 	}
-	return chunks
+	return ingestion.IdentifyChunks(texts, ingestion.SourceMeta{
+		Source:      "https://example.org/source",
+		NativeID:    "2401.00001",
+		Version:     "v1",
+		Coverage:    ingestion.CoverageAbstractOnly,
+		ContentKind: ingestion.ContentAbstract,
+		Extractor:   ingestion.ExtractorArxiv,
+		Chunker:     ingestion.ChunkerWords200,
+		RunTopic:    "test",
+	})
 }
 
 func setup(t *testing.T) (*Engine, *fakeQdrant, *fakeEmbeddings) {
@@ -226,6 +236,50 @@ func TestEmbedPhaseVerifiesEveryChunk(t *testing.T) {
 	}
 	if len(stats.VerifiedChunks) != 3 {
 		t.Fatalf("VerifiedChunks = %d, want 3", len(stats.VerifiedChunks))
+	}
+	if len(stats.VerifiedPointIDs) != 3 {
+		t.Fatalf("VerifiedPointIDs = %d, want 3", len(stats.VerifiedPointIDs))
+	}
+
+	// The ingested node is primary evidence and cites the stored points.
+	var topic *graph.Node
+	for _, n := range eng.graph.AllNodes() {
+		if n.ID == slugify("test") {
+			topic = n
+		}
+	}
+	if topic == nil {
+		t.Fatal("topic node not created")
+	}
+	if topic.Origin != "primary" {
+		t.Fatalf("topic origin = %q, want primary", topic.Origin)
+	}
+	if len(topic.EvidenceIDs) != 3 {
+		t.Fatalf("topic evidence = %v, want 3 point IDs", topic.EvidenceIDs)
+	}
+	for _, id := range topic.EvidenceIDs {
+		if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+			t.Fatalf("evidence id %q is not a stored point ID", id)
+		}
+	}
+
+	// Identity must reach the payload, not just the in-memory chunk.
+	fq.mu.Lock()
+	payloads := append([]map[string]any(nil), fq.payloads...)
+	fq.mu.Unlock()
+	if len(payloads) != 3 {
+		t.Fatalf("captured %d payloads, want 3", len(payloads))
+	}
+	for _, pl := range payloads {
+		if pl["source_id"] == nil || pl["evidence_id"] == nil || pl["chunk_id"] == nil {
+			t.Fatalf("identity missing from payload: %v", pl)
+		}
+		if pl["locator"] == nil || pl["content_hash"] == nil || pl["extractor"] == nil || pl["chunker"] == nil {
+			t.Fatalf("locator/revision missing from payload: %v", pl)
+		}
+		if pl["point_id"] == nil {
+			t.Fatalf("point_id missing from payload: %v", pl)
+		}
 	}
 }
 

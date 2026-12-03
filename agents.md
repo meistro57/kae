@@ -146,6 +146,13 @@ backoff.
 - New chunks record `embedding_model`, `embedding_dims` and `embedding_space`;
   older points have no producer model and the read-only audit
   (`kae-analyzer audit`) reports them as `unrecorded` instead of guessing.
+- Chunks also carry stable provenance: `source_id`, `source_native_id`,
+  `source_version`, `content_hash`, `evidence_id`, a `chunk i/n` locator,
+  coverage/content-kind/rights, and extractor/chunker revisions. Point IDs stay
+  run-scoped, so the same passage across runs is measurable rather than merged.
+- Nodes record `origin` (`primary` or `derived`) and the `evidence_ids` they
+  cite; edges inherit their endpoints' evidence. Lens findings are marked
+  `origin: derived`.
 
 **Usage per cycle:**
 - Before R1 thinking → query Qdrant for semantically similar existing nodes and inject as context (current run only unless `--shared`)

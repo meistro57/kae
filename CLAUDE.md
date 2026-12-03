@@ -104,6 +104,10 @@ cd kae-analyzer && go run . retrieval-check --collection kae_chunks --queries qu
 
 **Correction chunks** written back to `kae_chunks` carry `lens_correction: true` and `lens_processed: true`. They are permanently excluded from re-processing — `ClearProcessedFlags` skips them.
 
+**Chunk identity has two layers.** `chunk_id`/`point_id` are run occurrences; `source_id`, `content_hash` and `evidence_id` are stable across runs (`internal/ingestion/identity.go`). Never deduplicate by deleting run history: the audit measures repeats by `evidence_id` instead.
+
+**Graph output distinguishes evidence from interpretation.** Ingested nodes are `origin=primary` with `evidence_ids`; inferred/anomaly nodes are `derived` and cite the retrieved points; edges inherit their endpoints' evidence. Lens findings are `derived`.
+
 **Runs stop on `PhaseStable`, never on a cycle counter.** `Snapshot.Cycles`
 increments at the start of a cycle, so treating `cycles >= max` as completion kills
 the final cycle before ingestion writes anything. `main.go` centralises this in

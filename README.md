@@ -566,7 +566,7 @@ All sources run in parallel each cycle. CORE is silently skipped if the key is a
 | Collections | `kae_chunks` (text chunks), `kae_nodes` (graph), `kae_meta_graph` (cross-run meta-graph), `kae_lens_findings` (Lens findings) |
 | Distance | Cosine |
 | Payload indexes | `domain`, `label` (keyword, created before HNSW builds) |
-| `kae_chunks` payload | `text`, `source`, `run_topic` (exploration theme), `semantic_domain` (content classification), `domain_confidence` (0–1), `run_id` |
+| `kae_chunks` payload | `text`, `source`, `run_topic`, `semantic_domain`, `domain_confidence`, `run_id`, `chunk_id`, `point_id`, `source_id`, `source_native_id`, `source_version`, `coverage`, `content_kind`, `rights`, `locator`, `chunk_index`, `chunk_count`, `content_hash`, `evidence_id`, `extractor`, `chunker`, `embedding_model`, `embedding_dims`, `embedding_space` |
 | Batch size | 20 chunks per embed/upsert request |
 | Retry | 3 attempts with exponential backoff for embed and upsert calls |
 | Write verification | Each batch is read back after upsert; only verified chunks become provenance |
@@ -661,7 +661,7 @@ docker run --rm --log-driver none \
 
 ---
 
-*KAE v1.0 — Built in WSL2 | Go | OpenRouter · Anthropic · OpenAI · Gemini · Ollama | Qdrant v1.19.1 | Pure curiosity*
+*KAE v1.1 — Built in WSL2 | Go | OpenRouter · Anthropic · OpenAI · Gemini · Ollama | Qdrant v1.19.1 | Pure curiosity*
 
 ---
 
@@ -785,14 +785,15 @@ export the affected points with a SHA-256 as rollback material. It never writes.
 negatives and counterexamples, excludes self-matches, and states its confidence
 limits.
 
-**Executed on 2026-12-03** after one seeded run (`ancient Greek philosophy`)
-populated the fresh space: 18 chunks from 11 sources, 5 nodes, 5 meta concepts,
-all 3072-dim with `google/gemini-embedding-2` recorded on every chunk.
-`repair-plan` selected 0 points. `retrieval-check` hit 4/4 independent positives
-at rank 1 (MRR 1.00) and put 2 of 3 unrelated negatives below 0.50; the weakest
-positive scored 0.785 against a negative ceiling of 0.524 (margin +0.262).
-That margin is the useful signal — absolute cosine values from this model are
-high even for unrelated text, so a fixed negative threshold needs calibration.
+**Executed on 2026-12-03** across five seeded cycles (85 chunks from 33
+sources, 25 nodes, 25 meta concepts), all 3072-dim with
+`google/gemini-embedding-2` recorded on every chunk written after the manifest
+landed. `repair-plan` selected 0 points. `retrieval-check` hit 4/4 independent
+positives at rank 1 (MRR 1.00). On the small corpus 2 of 3 unrelated negatives
+scored below 0.50; on the larger corpus all three scored 0.52–0.565, so the
+separation margin narrowed from +0.262 to +0.220. That is the useful signal —
+absolute cosine is high even for unrelated text with this model, so a fixed
+negative threshold is not a reliable test on its own.
 
 Reports: `Reports/qdrant_inventory_populated_2026-12-03.md`,
 `Reports/retrieval_check_2026-12-03.md`, queries in
@@ -803,6 +804,48 @@ to measured need and approval; none was needed here.
 client behaviour, not a round trip against a live Qdrant. The audit is the
 opposite trade-off — it reads the live deployment but draws no retrieval-quality
 conclusion from it.
+
+---
+
+## Source Identity and Provenance (issue #12)
+
+A chunk point ID is a **run occurrence**: `run/topic/index`, different every
+time the same source is ingested. Identity is recorded separately so the same
+passage can be recognised across runs without deleting run history.
+
+| Field | Meaning |
+|---|---|
+| `source_id` | Canonical document identity: SHA-256 of a normalised URL (scheme/host case, fragment and `utm_*` removed) or a normalised title when no URL exists |
+| `source_native_id` | Publisher ID when known: arXiv ID, PMID, DOI, Gutenberg ID |
+| `source_version` | Revision when the source exposes one (arXiv `vN`); empty means unknown |
+| `content_hash` | SHA-256 of the chunk text with whitespace collapsed |
+| `evidence_id` | Stable passage identity: `source_id + content_hash + chunk_index` |
+| `chunk_id` / `point_id` | This run's occurrence and the Qdrant point ID it maps to |
+| `locator` | `chunk i/n` — the only locator actually known; no page numbers are invented |
+| `chunk_index` / `chunk_count` | Position and the chunker's expected count for the source |
+| `coverage` | `abstract_only`, `full_text`, `partial`, or `unknown` |
+| `content_kind` | `primary_text`, `abstract`, `generated_summary`, or `unknown` |
+| `rights` | Licence when known (`public-domain`, `open-access`, `CC-BY-SA-4.0`); empty means unknown |
+| `extractor` / `chunker` | Revision strings, so a changed pipeline is traceable |
+
+Duplicates are **measured, not erased**. Repeating the same seed produced 18
+cross-run duplicate passages with identical `evidence_id`s in the audit; both
+occurrences remain stored and counted. The audit also reconciles each source
+occurrence's stored point count against `chunk_count` (0 mismatches on 33
+sources).
+
+Graph output distinguishes evidence from interpretation:
+
+- Ingested topic nodes: `origin: primary`, `evidence_ids` = the verified point
+  IDs the node is built from.
+- Inferred connections and anomaly/controversy nodes: `origin: derived`, citing
+  the retrieved points the interpretation used.
+- Edges inherit the union of their endpoints' `evidence_ids`.
+- Lens findings carry `origin: derived` and their `source_point_ids`.
+
+Compatibility: points written before these fields existed are reported as
+`without evidence_id` / `without source_id` (34 in the current collection) and
+are **not rewritten**. No page or version is invented for them.
 
 ---
 

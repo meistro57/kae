@@ -215,8 +215,10 @@ and vectors, then reports:
 - point counts, vector size and distance, and whether they match KAE's expected
   embedding space (`EMBEDDINGS_MODEL` / `EMBEDDINGS_DIM`, defaults
   `google/gemini-embedding-2` and 3072);
-- payload coverage (missing `text`, `source`, `run_id`), repeated
-  `source`+`text` pairs split into same-run and cross-run duplicates;
+- payload coverage (missing `text`, `source`, `run_id`), identity coverage
+  (`source_id`, `evidence_id`), repeated passages keyed by stable `evidence_id`
+  and split into same-run and cross-run duplicates, and a per-source
+  reconciliation of stored points against `chunk_count`;
 - recorded producer models (`embedding_model` / `producer`) with an explicit
   `unrecorded` count — it never infers a model from a collection name or a
   vector size;

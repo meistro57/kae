@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -320,11 +321,14 @@ doneDrain:
 			e.emit(Event{Phase: PhaseIngest, OutputChunk: fmt.Sprintf("Wiki: %v", err)})
 			return
 		}
-		chunks := ingestion.Chunk(result.Extract, 200, 30)
-		sc := make([]ingestion.SourceChunk, len(chunks))
-		for i, c := range chunks {
-			sc[i] = ingestion.SourceChunk{Text: c, Source: result.URL, RunTopic: topic}
-		}
+		sc := ingestion.IdentifyChunks(ingestion.Chunk(result.Extract, 200, 30), ingestion.SourceMeta{
+			Source:    result.URL,
+			Coverage:  ingestion.CoveragePartial,
+			Rights:    "CC-BY-SA-4.0",
+			Extractor: ingestion.ExtractorWikipedia,
+			Chunker:   ingestion.ChunkerWords200,
+			RunTopic:  topic,
+		})
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
 		mu.Unlock()
@@ -353,9 +357,17 @@ doneDrain:
 		}
 		var sc []ingestion.SourceChunk
 		for _, p := range papers {
-			for _, c := range ingestion.PaperToChunks(p) {
-				sc = append(sc, ingestion.SourceChunk{Text: c, Source: p.URL, RunTopic: topic})
-			}
+			sc = append(sc, ingestion.IdentifyChunks(ingestion.PaperToChunks(p), ingestion.SourceMeta{
+				Source:      p.URL,
+				NativeID:    p.ID,
+				Version:     ingestion.VersionFromArxivID(p.ID),
+				Coverage:    ingestion.CoverageAbstractOnly,
+				ContentKind: ingestion.ContentAbstract,
+				Rights:      "open-access",
+				Extractor:   ingestion.ExtractorArxiv,
+				Chunker:     ingestion.ChunkerWords200,
+				RunTopic:    topic,
+			})...)
 		}
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
@@ -385,9 +397,15 @@ doneDrain:
 			if err != nil {
 				continue
 			}
-			for _, c := range ingestion.BookToChunks(book, text) {
-				sc = append(sc, ingestion.SourceChunk{Text: c, Source: book.Title, RunTopic: topic})
-			}
+			sc = append(sc, ingestion.IdentifyChunks(ingestion.BookToChunks(book, text), ingestion.SourceMeta{
+				Source:    book.Title,
+				NativeID:  strconv.Itoa(book.ID),
+				Coverage:  ingestion.CoveragePartial,
+				Rights:    "public-domain",
+				Extractor: ingestion.ExtractorGutenberg,
+				Chunker:   ingestion.ChunkerWords300,
+				RunTopic:  topic,
+			})...)
 		}
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
@@ -407,9 +425,15 @@ doneDrain:
 		}
 		var sc []ingestion.SourceChunk
 		for _, p := range papers {
-			for _, c := range ingestion.SemanticPaperToChunks(p) {
-				sc = append(sc, ingestion.SourceChunk{Text: c, Source: p.URL, RunTopic: topic})
-			}
+			sc = append(sc, ingestion.IdentifyChunks(ingestion.SemanticPaperToChunks(p), ingestion.SourceMeta{
+				Source:      p.URL,
+				NativeID:    p.ID,
+				Coverage:    ingestion.CoverageAbstractOnly,
+				ContentKind: ingestion.ContentAbstract,
+				Extractor:   ingestion.ExtractorSemanticScholar,
+				Chunker:     ingestion.ChunkerWords200,
+				RunTopic:    topic,
+			})...)
 		}
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
@@ -429,9 +453,15 @@ doneDrain:
 		}
 		var sc []ingestion.SourceChunk
 		for _, w := range works {
-			for _, c := range ingestion.OpenAlexWorkToChunks(w) {
-				sc = append(sc, ingestion.SourceChunk{Text: c, Source: w.URL, RunTopic: topic})
-			}
+			sc = append(sc, ingestion.IdentifyChunks(ingestion.OpenAlexWorkToChunks(w), ingestion.SourceMeta{
+				Source:      w.URL,
+				NativeID:    w.DOI,
+				Coverage:    ingestion.CoverageAbstractOnly,
+				ContentKind: ingestion.ContentAbstract,
+				Extractor:   ingestion.ExtractorOpenAlex,
+				Chunker:     ingestion.ChunkerWords200,
+				RunTopic:    topic,
+			})...)
 		}
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
@@ -454,9 +484,20 @@ doneDrain:
 		}
 		var sc []ingestion.SourceChunk
 		for _, p := range papers {
-			for _, c := range ingestion.CorePaperToChunks(p) {
-				sc = append(sc, ingestion.SourceChunk{Text: c, Source: p.DownloadURL, RunTopic: topic})
+			nativeID := p.ID
+			if nativeID == "" {
+				nativeID = p.DOI
 			}
+			sc = append(sc, ingestion.IdentifyChunks(ingestion.CorePaperToChunks(p), ingestion.SourceMeta{
+				Source:      p.DownloadURL,
+				NativeID:    nativeID,
+				Coverage:    ingestion.CoverageAbstractOnly,
+				ContentKind: ingestion.ContentAbstract,
+				Rights:      "open-access",
+				Extractor:   ingestion.ExtractorCORE,
+				Chunker:     ingestion.ChunkerWords200,
+				RunTopic:    topic,
+			})...)
 		}
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
@@ -476,9 +517,15 @@ doneDrain:
 		}
 		var sc []ingestion.SourceChunk
 		for _, a := range abstracts {
-			for _, c := range ingestion.PubMedToChunks(a) {
-				sc = append(sc, ingestion.SourceChunk{Text: c, Source: a.URL, RunTopic: topic})
-			}
+			sc = append(sc, ingestion.IdentifyChunks(ingestion.PubMedToChunks(a), ingestion.SourceMeta{
+				Source:      a.URL,
+				NativeID:    a.PMID,
+				Coverage:    ingestion.CoverageAbstractOnly,
+				ContentKind: ingestion.ContentAbstract,
+				Extractor:   ingestion.ExtractorPubMed,
+				Chunker:     ingestion.ChunkerWords200,
+				RunTopic:    topic,
+			})...)
 		}
 		mu.Lock()
 		allChunks = append(allChunks, sc...)
@@ -579,11 +626,13 @@ NEXT: <single next concept>`,
 				OutputChunk: fmt.Sprintf("⚡ High controversy (%.2f) — %d models disagree", result.Controversy, len(result.Responses)),
 			})
 			e.graph.UpsertNode(&graph.Node{
-				ID:      slugify(topic) + "_controversy",
-				Label:   fmt.Sprintf("[ENSEMBLE CONTROVERSY] %s", topic),
-				Domain:  "anomaly",
-				Weight:  2.0 + result.Controversy,
-				Anomaly: true,
+				ID:          slugify(topic) + "_controversy",
+				Label:       fmt.Sprintf("[ENSEMBLE CONTROVERSY] %s", topic),
+				Domain:      "anomaly",
+				Weight:      2.0 + result.Controversy,
+				Anomaly:     true,
+				Origin:      "derived",
+				EvidenceIDs: evidenceIDsOf(candidates),
 				Notes: fmt.Sprintf("Controversy: %.2f\nDissenters: %s",
 					result.Controversy, strings.Join(result.Dissenting, ", ")),
 			})
@@ -619,6 +668,11 @@ NEXT: <single next concept>`,
 
 	connections, contradiction, anomaly, naiveConclusion, next := parseResponse(response)
 
+	// Everything below is interpretation derived from the retrieved passages.
+	// Cite the stored points it was derived from instead of leaving the claim
+	// unaddressed.
+	evidence := evidenceIDsOf(candidates)
+
 	for _, conn := range connections {
 		conn = strings.TrimSpace(conn)
 		if conn == "" {
@@ -626,11 +680,13 @@ NEXT: <single next concept>`,
 		}
 		connVec, _ := e.embedder.Embed(conn)
 		e.graph.UpsertNode(&graph.Node{
-			ID:     slugify(conn),
-			Label:  conn,
-			Domain: "inferred",
-			Weight: 0.5,
-			Vector: connVec,
+			ID:          slugify(conn),
+			Label:       conn,
+			Domain:      "inferred",
+			Weight:      0.5,
+			Vector:      connVec,
+			Origin:      "derived",
+			EvidenceIDs: evidence,
 		})
 		e.graph.AddEdge(&graph.Edge{
 			From:       slugify(topic),
@@ -643,12 +699,14 @@ NEXT: <single next concept>`,
 
 	if contradiction != "" || anomaly != "" || naiveConclusion != "" {
 		e.graph.UpsertNode(&graph.Node{
-			ID:      slugify(topic) + "_anomaly",
-			Label:   fmt.Sprintf("[ANOMALY] %s", topic),
-			Domain:  "anomaly",
-			Weight:  2.0,
-			Anomaly: true,
-			Notes:   fmt.Sprintf("Contradiction: %s\nAnomaly: %s\nConclusion: %s", contradiction, anomaly, naiveConclusion),
+			ID:          slugify(topic) + "_anomaly",
+			Label:       fmt.Sprintf("[ANOMALY] %s", topic),
+			Domain:      "anomaly",
+			Weight:      2.0,
+			Anomaly:     true,
+			Origin:      "derived",
+			EvidenceIDs: evidence,
+			Notes:       fmt.Sprintf("Contradiction: %s\nAnomaly: %s\nConclusion: %s", contradiction, anomaly, naiveConclusion),
 		})
 	}
 
@@ -783,13 +841,16 @@ func (e *Engine) crawlCitations(topic string) {
 
 	for _, l := range lineages {
 		// Convert the paper itself to chunks
-		for _, text := range ingestion.SemanticPaperToChunks(l.Paper) {
-			chunks = append(chunks, ingestion.SourceChunk{
-				Text:     text,
-				Source:   l.Paper.URL,
-				RunTopic: topic,
-			})
-		}
+		chunks = append(chunks, ingestion.IdentifyChunks(
+			ingestion.SemanticPaperToChunks(l.Paper), ingestion.SourceMeta{
+				Source:      l.Paper.URL,
+				NativeID:    l.Paper.ID,
+				Coverage:    ingestion.CoverageAbstractOnly,
+				ContentKind: ingestion.ContentAbstract,
+				Extractor:   ingestion.ExtractorSemanticScholar,
+				Chunker:     ingestion.ChunkerWords200,
+				RunTopic:    topic,
+			})...)
 
 		// Expand citation chain from this paper
 		if l.Paper.ID == "" {
@@ -800,13 +861,16 @@ func (e *Engine) crawlCitations(topic string) {
 			continue
 		}
 		for _, p := range related {
-			for _, text := range ingestion.SemanticPaperToChunks(p) {
-				chunks = append(chunks, ingestion.SourceChunk{
-					Text:     text,
-					Source:   p.URL,
-					RunTopic: topic,
-				})
-			}
+			chunks = append(chunks, ingestion.IdentifyChunks(
+				ingestion.SemanticPaperToChunks(p), ingestion.SourceMeta{
+					Source:      p.URL,
+					NativeID:    p.ID,
+					Coverage:    ingestion.CoverageAbstractOnly,
+					ContentKind: ingestion.ContentAbstract,
+					Extractor:   ingestion.ExtractorSemanticScholar,
+					Chunker:     ingestion.ChunkerWords200,
+					RunTopic:    topic,
+				})...)
 		}
 	}
 
@@ -921,6 +985,28 @@ func parseResponse(s string) (connections []string, contradiction, anomaly, naiv
 	return
 }
 
+// evidenceIDsOf returns the stored point IDs behind retrieved passages. The
+// payload's point_id is written by the store; chunk_id is the fallback for
+// records that predate it.
+func evidenceIDsOf(chunks []*store.Chunk) []string {
+	seen := make(map[string]bool, len(chunks))
+	var ids []string
+	for _, c := range chunks {
+		id := ""
+		if c.PointID != 0 {
+			id = strconv.FormatUint(c.PointID, 10)
+		} else if c.ChunkID != "" {
+			id = strconv.FormatUint(store.PointIDOf(c.ChunkID), 10)
+		}
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 func buildCitation(chunks []*store.Chunk) string {
 	seen := make(map[string]bool)
 	var sources []string
@@ -989,15 +1075,20 @@ func (e *Engine) syncNodesToQdrant() {
 			n.Vector = vec
 		}
 		if err := e.qdrant.StoreNode(&store.NodeRecord{
-			ID:      fmt.Sprintf("%s_%s", e.runID, n.ID),
-			Label:   n.Label,
-			Domain:  n.Domain,
-			RunID:   e.runID,
-			Weight:  n.Weight,
-			Sources: n.Sources,
-			Anomaly: n.Anomaly,
-			Cycle:   e.cycle,
-			Vector:  n.Vector,
+			ID:             fmt.Sprintf("%s_%s", e.runID, n.ID),
+			Label:          n.Label,
+			Domain:         n.Domain,
+			RunID:          e.runID,
+			Weight:         n.Weight,
+			Sources:        n.Sources,
+			Anomaly:        n.Anomaly,
+			Cycle:          e.cycle,
+			Vector:         n.Vector,
+			Origin:         n.Origin,
+			EvidenceIDs:    n.EvidenceIDs,
+			EmbeddingModel: e.embedder.Model(),
+			EmbeddingDims:  e.embedder.Dimensions(),
+			EmbeddingSpace: e.embedder.Manifest().String(),
 		}); err != nil {
 			failed++
 			if firstErr == nil {

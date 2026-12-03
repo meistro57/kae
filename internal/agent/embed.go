@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +53,10 @@ type EmbedStats struct {
 	// provenance (graph nodes) must be derived from this slice, never from the
 	// chunks that were merely requested.
 	VerifiedChunks []ingestion.SourceChunk
+
+	// VerifiedPointIDs are the stored Qdrant point IDs for those chunks, used
+	// when a graph node cites its evidence (issue #12).
+	VerifiedPointIDs []string
 }
 
 // Summary renders one human-readable line for logs and dashboards.
@@ -205,6 +210,10 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) *Embed
 			stats.Written += len(batch)
 			stats.Verified += len(batch)
 			stats.VerifiedChunks = append(stats.VerifiedChunks, batch...)
+			for j := range batch {
+				stats.VerifiedPointIDs = append(stats.VerifiedPointIDs,
+					strconv.FormatUint(store.PointIDOf(ids[j]), 10))
+			}
 			continue
 		}
 
@@ -249,6 +258,21 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) *Embed
 				EmbeddingModel:   manifest.Model,
 				EmbeddingDims:    manifest.Dimensions,
 				EmbeddingSpace:   manifest.String(),
+				ChunkID:          ids[j],
+				PointID:          store.PointIDOf(ids[j]),
+				SourceID:         batch[j].SourceID,
+				SourceNativeID:   batch[j].SourceNativeID,
+				SourceVersion:    batch[j].SourceVersion,
+				Coverage:         batch[j].Coverage,
+				ContentKind:      batch[j].ContentKind,
+				Rights:           batch[j].Rights,
+				Locator:          batch[j].Locator,
+				ChunkIndex:       batch[j].ChunkIndex,
+				ChunkCount:       batch[j].ChunkCount,
+				ContentHash:      batch[j].ContentHash,
+				EvidenceID:       batch[j].EvidenceID,
+				Extractor:        batch[j].Extractor,
+				Chunker:          batch[j].Chunker,
 			}
 		}
 		if err := e.qdrant.StoreChunks(points); err != nil {
@@ -281,6 +305,8 @@ func (e *Engine) embedPhase(topic string, chunks []ingestion.SourceChunk) *Embed
 			stats.Verified++
 			cp.add(pendingIDs[k])
 			stats.VerifiedChunks = append(stats.VerifiedChunks, batch[j])
+			stats.VerifiedPointIDs = append(stats.VerifiedPointIDs,
+				strconv.FormatUint(store.PointIDOf(pendingIDs[k]), 10))
 		}
 		if err := cp.save(); err != nil {
 			e.emit(Event{Phase: PhaseEmbed, Focus: topic,
@@ -422,12 +448,14 @@ func (e *Engine) persistTopicNode(topic string, stats *EmbedStats) {
 	}
 
 	e.graph.UpsertNode(&graph.Node{
-		ID:      slugify(topic),
-		Label:   topic,
-		Domain:  "ingested",
-		Weight:  1.0,
-		Sources: sources,
-		Vector:  topicVec,
+		ID:          slugify(topic),
+		Label:       topic,
+		Domain:      "ingested",
+		Weight:      1.0,
+		Sources:     sources,
+		Vector:      topicVec,
+		Origin:      "primary",
+		EvidenceIDs: stats.VerifiedPointIDs,
 	})
 
 	if err := e.qdrant.StoreNode(&store.NodeRecord{
@@ -440,6 +468,11 @@ func (e *Engine) persistTopicNode(topic string, stats *EmbedStats) {
 		DomainConfidence: conf,
 		Cycle:            e.cycle,
 		Vector:           topicVec,
+		Origin:           "primary",
+		EvidenceIDs:      stats.VerifiedPointIDs,
+		EmbeddingModel:   e.embedder.Model(),
+		EmbeddingDims:    e.embedder.Dimensions(),
+		EmbeddingSpace:   e.embedder.Manifest().String(),
 	}); err != nil {
 		e.emit(Event{Phase: PhaseEmbed, Focus: topic,
 			OutputChunk: fmt.Sprintf("topic node not persisted: %v", err)})

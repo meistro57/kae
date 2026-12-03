@@ -21,6 +21,10 @@ type Node struct {
 	Notes              string
 	Vector             []float32
 	ContradictionScore *scoring.ContradictionScore
+	// Origin distinguishes evidence-bearing nodes from model interpretation
+	// (issue #12): "primary", "derived", or "" (unknown).
+	Origin      string
+	EvidenceIDs []string // stored evidence point IDs backing this node
 }
 
 type Edge struct {
@@ -29,6 +33,9 @@ type Edge struct {
 	Relation   string
 	Confidence float64
 	Citation   string // source URLs that support this edge
+	// EvidenceIDs are the stored point IDs behind both endpoints. An edge is
+	// derived interpretation; it cites the evidence it was inferred from.
+	EvidenceIDs []string
 }
 
 type Graph struct {
@@ -56,7 +63,9 @@ func (g *Graph) UpsertNode(n *Node) {
 	defer g.mu.Unlock()
 	if ex, ok := g.nodes[n.ID]; ok {
 		ex.Weight += n.Weight
-		ex.Sources = append(ex.Sources, n.Sources...)
+		ex.Sources = appendUnique(ex.Sources, n.Sources...)
+		ex.EvidenceIDs = appendUnique(ex.EvidenceIDs, n.EvidenceIDs...)
+		ex.Origin = strongerOrigin(ex.Origin, n.Origin)
 		if n.Anomaly {
 			ex.Anomaly = true
 		}
@@ -78,6 +87,16 @@ func (g *Graph) UpsertNode(n *Node) {
 func (g *Graph) AddEdge(e *Edge) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if len(e.EvidenceIDs) == 0 {
+		var evidence []string
+		if n, ok := g.nodes[e.From]; ok {
+			evidence = append(evidence, n.EvidenceIDs...)
+		}
+		if n, ok := g.nodes[e.To]; ok {
+			evidence = append(evidence, n.EvidenceIDs...)
+		}
+		e.EvidenceIDs = appendUnique(nil, evidence...)
+	}
 	idx := len(g.edges)
 	g.edges = append(g.edges, e)
 	g.adj[e.From] = append(g.adj[e.From], idx)
@@ -88,6 +107,39 @@ func (g *Graph) AddEdge(e *Edge) {
 	if n, ok := g.nodes[e.To]; ok {
 		n.Weight += e.Confidence
 	}
+}
+
+// appendUnique appends values that are not already present.
+func appendUnique(dst []string, values ...string) []string {
+	seen := make(map[string]bool, len(dst)+len(values))
+	for _, v := range dst {
+		seen[v] = true
+	}
+	for _, v := range values {
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		dst = append(dst, v)
+	}
+	return dst
+}
+
+// strongerOrigin keeps the strongest provenance claim: primary beats derived.
+func strongerOrigin(a, b string) string {
+	rank := func(o string) int {
+		switch o {
+		case "primary":
+			return 2
+		case "derived":
+			return 1
+		}
+		return 0
+	}
+	if rank(b) > rank(a) {
+		return b
+	}
+	return a
 }
 
 func (g *Graph) NodeCount() int {
