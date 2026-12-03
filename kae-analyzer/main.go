@@ -64,6 +64,8 @@ Examples:
 		exportCmd(),
 		statsCmd(),
 		auditCmd(),
+		repairPlanCmd(),
+		retrievalCheckCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {

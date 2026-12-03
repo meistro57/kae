@@ -1857,6 +1857,42 @@ Entries here record completed work that changed behaviour, with the receipt
 that lets anyone re-check it. Not a changelog of every commit — only changes
 that alter what the engine does or what its output means.
 
+### 2026-12-03 — Issue #13: repair planning and retrieval checks
+
+**Gap.** The audit could describe a collection but not answer two questions:
+*which points are actually in the wrong vector space, and what would fixing them
+cost?* and *does retrieval return the right evidence for independent queries?*
+
+**Repair planning.** `kae-analyzer repair-plan` is read-only. It selects a point
+only when its recorded model or dimension differs from the target, or its vector
+is missing/zero. Points with no recorded producer are excluded by default
+because their space cannot be proven (`--include-unrecorded` opts in). A
+collection whose vector size differs from the target cannot be repaired in
+place; the plan says so and selects nothing. Counts are exact on a full scan,
+approximate when `--sample` is used and labelled as such. Cost is estimated from
+characters/4 only when `--price-per-mtok` is supplied; otherwise it is reported
+as unknown rather than invented. `--dump-originals` exports the affected points
+with a SHA-256, which is the rollback path (upsert them back).
+
+**Retrieval checks.** `kae-analyzer retrieval-check` embeds each query in the
+configured space, searches the collection, and reports positive hit rank/MRR and
+negative top scores against a stated threshold. Passages whose stored text is
+identical to the query are excluded as self-matches. It refuses to run on an
+empty collection and prints its own confidence limits.
+
+**Receipt.**
+```
+kae-analyzer/repair_plan_test.go                  PASS
+kae-analyzer/retrieval_test.go                    PASS
+```
+Tests cover selection policy, the unrecorded opt-in, the recreate-required path,
+sampling labels, originals export integrity, positive/negative scoring, MRR,
+self-match exclusion, empty-corpus refusal, and embedding response validation.
+
+**Note on scope.** Nothing was repaired or re-embedded. The current collections
+are empty, so the retrieval check refuses to run until a seeded run populates
+them; that execution is the remaining step for this issue.
+
 ### 2026-12-03 — Reset KAE collections onto Google Gemini Embedding 2
 
 **Why.** Vectors from different models are not comparable. Moving KAE to

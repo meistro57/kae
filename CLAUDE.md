@@ -89,6 +89,12 @@ duplicates, recorded producer models — no writes):
 ```bash
 cd kae-analyzer && go run . audit
 cd kae-analyzer && go run . audit --all --sample 2000 --out inventory.md
+
+# Read-only repair plan; no writes, cost only with --price-per-mtok
+cd kae-analyzer && go run . repair-plan --collection kae_chunks --dump-originals /tmp/rollback
+
+# Retrieval check with independent positives and negatives (needs data)
+cd kae-analyzer && go run . retrieval-check --collection kae_chunks --queries queries.json
 ```
 
 ## Key invariants

@@ -228,6 +228,54 @@ Sampling is explicit: collections larger than `--sample` have unmeasured tails,
 and the report says so. A read-only inventory of the local deployment is
 committed at `Reports/qdrant_inventory_2026-12-03.md`.
 
+### Model-Aware Repair Planning
+
+```bash
+# What would a re-embed touch, and what would it cost?
+./kae-analyzer repair-plan --collection kae_chunks
+
+# Include points written before the embedding manifest existed
+./kae-analyzer repair-plan --collection kae_chunks --include-unrecorded
+
+# Estimate spend and export rollback material
+./kae-analyzer repair-plan --collection kae_chunks --include-unrecorded \
+  --price-per-mtok 0.02 --dump-originals /tmp/rollback
+```
+
+The planner is read-only. It selects a point only when its recorded model or
+dimension differs from the target, or its vector is missing/zero. Points with no
+recorded producer are **not** selected by default: their space cannot be proven.
+If the collection's vector size differs from the target, in-place repair is
+impossible and the plan says the collection must be recreated.
+
+Output includes exact affected counts, input characters/tokens, and a cost
+estimate when `--price-per-mtok` is supplied (otherwise `unknown`, never
+invented). `--dump-originals` writes the exact affected points with a SHA-256;
+upserting those records back is the rollback path. Sampling (`--sample N`) marks
+counts as approximate.
+
+### Retrieval Checks
+
+```bash
+./kae-analyzer retrieval-check --queries queries.json --collection kae_chunks
+```
+
+```json
+{"queries": [
+  {"query": "independent question", "expected_sources": ["arxiv.org/abs/2401.00001"], "kind": "positive"},
+  {"query": "unrelated control question", "kind": "negative"}
+]}
+```
+
+Each query is embedded in the configured space and searched. Positives report
+the rank of the first expected source; negatives report whether the best score
+stays below `--negative-threshold`. Passages whose stored text is identical to
+the query are excluded as self-matches — they prove storage, not retrieval.
+
+The report states its limits: a hand-written query set, hit-rate/MRR for those
+queries only, and a threshold that is a chosen bound rather than ground truth.
+It refuses to run on an empty collection.
+
 ## Architecture
 
 ```

@@ -776,10 +776,19 @@ first run (before the 2026-12-03 reset to Gemini embeddings) is committed at
 points, and Meta-Bridge and FIELDWORK in a separate 3072-dim space
 (FIELDWORK records `google/gemini-embedding-2`).
 
-**Remaining for issue #13.** Retrieval-quality tests with independent queries,
-negatives and counterexamples, and model-aware repair planning with cost
-estimates. No repair or re-embed has been performed; the audit is inventory
-only.
+**Repair planning and retrieval checks.** `kae-analyzer repair-plan` selects
+only points whose recorded space differs from the target (or whose vector is
+missing/zero), reports exact affected counts and a cost estimate when a price is
+given, refuses in-place repair when the collection dimension differs, and can
+export the affected points with a SHA-256 as rollback material. It never writes.
+`kae-analyzer retrieval-check` runs independent queries with positives,
+negatives and counterexamples, excludes self-matches, and states its confidence
+limits.
+
+**Remaining for issue #13.** Both tools need a populated collection to exercise:
+the retrieval check refuses to run on the current empty corpus, and no repair
+has been applied. Executing a repair remains subject to measured need and
+approval, per the issue.
 
 **Scope note.** The Go tests use `httptest` fakes: they assert request shape and
 client behaviour, not a round trip against a live Qdrant. The audit is the
